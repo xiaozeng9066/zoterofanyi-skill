@@ -82,10 +82,11 @@ tag 不重复 / README 同源 / 公开模式隐私）一项不过就不提交。
 
 | 关 | 谁负责 | 判据 |
 |---|---|---|
-| 黄金集回归 | `regression_suite.py` | 公开合成 `fixtures/` 16 案例 + 本机全强度 `fixtures_full/` 21 案例，均全 PASS；有 PASS 变 FAIL 不得合并 |
+| 黄金集回归 | `regression_suite.py` | 公开合成 `fixtures/` 16 案例 + 本机全强度 `fixtures_full/` 25 案例，均全 PASS；有 PASS 变 FAIL 不得合并 |
 | 术语统一 | `term_audit.py` + `term_exceptions.json` | 缺失术语为 0 |
+| 往返预算（v2.29） | `usage_report.py` + 会话日志 | ≤40 次工具调用/篇、≤0.6 分钟/页；超了先让脚本做，不在对话里试 |
 | 脚注/引用交叉核对 | `qa.py` + `build_fn_index.py` | 数值只对纯数字标记 |
-| 翻译记忆回流 | `build_memory.py` | 审校纠正 → 下篇提示词（81 词级 + 9 整句） |
+| 翻译记忆回流 | `build_memory.py` | 审校纠正 → 下篇提示词（99 词级 + 10 整句，v2.29 回流 Zhu 2026 / Xu 2026） |
 | 隐私门禁 | `public_sanitize.py --gate` | 公开模式每次提交强制，混入正文 BLOCK |
 | README 同源 | `check_readme.py` | 状态表与真实来源一致 |
 

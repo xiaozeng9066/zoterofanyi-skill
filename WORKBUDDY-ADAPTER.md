@@ -16,7 +16,7 @@
 加载顺序（不要跳过）：
 
 0. `README.md` —— 30 秒判断「这是什么、怎么装、怎么用」；**状态表就是当前版本坐标**（规则 64）；
-1. `SKILL.md` —— 全量规则：交付约定、流水线、64 条工程规则、版式特例、质量红线、迭代协议；
+1. `SKILL.md` —— 全量规则：交付约定、流水线、91 条工程规则、版式特例、质量红线、迭代协议；
 2. `CHANGELOG.md` —— 最近版本与四指标基线，确认当前版本号、规则编号与 git tag 坐标；
 3. 本文件 —— WorkBuddy 环境映射与可执行命令；**第 6 节 git 门禁、第 7 节跨机本地化、
    第 8 节 GitHub 云端同步与全局安装、第 9 节公开库发布**；
@@ -100,70 +100,78 @@ B="$S/zotero_bridge"
 > 兜底路径：Zotero 已完全退出时，`zotero_mcp.py` 会自动直写 `zotero.sqlite`（事务 + 锁定检测，
 > 失败会明确报错而不是损坏库）。笔记只能挂**父条目**，附件必须有 `title`。
 
-## 2. 最短可执行流水线（Bash 版）
+## 2. 最短可执行流水线（v2.29 默认路线）
 
-严格按序，**两道门禁是硬性的**：翻译前骨架 `0 BLOCK`，交付前全文 `0 BLOCK`。
+> **v2.29 改写（2026-12-03 实测）**：本节原来是 16 条脚本逐条调用。实测两篇论文，
+> 主会话往返占全部耗时与费用的 **91%**（一篇 190 次调用 / 32.6M 输入 token / 31 分钟；
+> 另一篇 176 次 / 18.1M / 92 分钟），而翻译+审校子代理只占 9%。根因是**往返次数**——
+> 每次往返都要重发约 200k token 的上下文。现在把确定性步骤全部收进 `pipeline.py`，
+> **一篇论文只允许 7 次模型动作**，往返预算 ≤40 次工具调用。规则见 SKILL.md 87–91。
+
+### 2.1 七步（照抄即可）
 
 ```bash
-mkdir -p "$W/work" "$W/reports" "$W/assets"
+"$PY" "$S/paths.py" --shell bash          # 取 $S / $PY / $W / $K，不要手拼路径
 
-# 1-3 抽取（0 token）
-"$PY" "$S/run_mineru.py" <原文.pdf> "$W/work/mineru" --lang en
-MIDDLE=$(find "$W/work/mineru" -name "*_middle.json" | head -1)
-"$PY" "$S/extract_mineru.py" <原文.pdf> "$MIDDLE" \
-    --out-blocks "$W/work/blocks.json" --out-regions "$W/work/regions.json" --assets "$W/work/assets"
-"$PY" "$S/extract_footnotes.py" <原文.pdf> --out "$W/work/footnotes.json"
+# 0) 开工先与云端对齐（规则 57）
+"$PY" "$S/sync_now.py" --start
 
-# 4 装配 + 本篇版式修补
-"$PY" "$S/assemble.py" "$W/work/blocks.json" "$W/work/regions.json" --out "$W/work/skeleton.json"
-"$PY" "$S/inject_footnotes.py" "$W/work/skeleton.json" "$W/work/footnotes.json" --out "$W/work/skeleton_fn.json"
-#    4b 版式修补用收编的 $S/fix_generic.py：CONFIG[paper_key] 填 8 个字段
-#       （drop_pages / refs_mode / refs_pattern / appendix_heading / boilerplate / two_column ...），
-#       用法 "$PY" "$S/fix_generic.py" "$W" "<KEY>"；特殊版式再复制成 $W/work/fix_layout.py 改。
-#    术语表：复制 $S/make_glossaries.py 到 $W/work/ 后改 BASE + PAPERS（它是三篇批处理的模板），
-#       产出 $W/work/glossary_meta.json；术语 value 只放最小可匹配词。
-"$PY" "$S/mark_sections.py" "$W/work/skeleton_fn.json"          # 以下三个默认原地写回
-"$PY" "$S/apply_meta.py" "$W/work/skeleton_fn.json" "$W/work/glossary_meta.json"
+# 1) 一条命令跑完：抽取→装配→脚注→术语底→版面自检→分块→译前指南
+#    0 token，约 1–2 分钟；meta 缺失会自动调 autometa.py 从 Zotero 取元信息并裁剪术语底
+"$PY" "$S/pipeline.py" prepare --work "$W" --pdf "$W/source.pdf" --item-key <ZoteroKey>
 
-# 4c 门禁一：骨架必须 0 BLOCK 才允许花钱翻译
-"$PY" "$S/sanitize.py" "$W/work/skeleton_fn.json" --report "$W/reports/sanitize.json"
-"$PY" "$S/preflight.py" "$W/work/skeleton_fn.json" --stage skeleton \
-    --assets "$W/work/assets" --out "$W/reports/preflight_skeleton.json"
+# 2) 【模型】同一条消息里并行发 N 个翻译子代理（N = chunk 数；串行发＝慢 N 倍）
 
-# 5 分块 + 派翻译子代理（9000 字符/块；提示词只给 6 条硬规则）
-"$PY" "$S/translate.py" emit "$W/work/skeleton_fn.json" \
-    --outdir "$W/work/chunks" --chars 9000 --cache "$W/work/cache.jsonl"
-#   → 对 chunk_NNN.json 各派一个 Agent(model="lite")，产出 trans_NNN.json
-#   → 翻译提示词里注入 tm/term_fixes.json 的「✗ 错译 → ✓ 正译」清单（见第 3 节）
-"$PY" "$S/translate.py" merge "$W/work/skeleton_fn.json" \
-    --chunks "$W/work/chunks" --out "$W/work/bilingual.json" --cache "$W/work/cache.jsonl"
+# 3) 合并译文 + 机检 + 生成审校包（0 token）
+"$PY" "$S/pipeline.py" check --work "$W"
 
-# 6 二遍审校：先跑机检，把本块 FAIL 逐条写进审校者提示词（A/B 实测：不喂就漏）
-"$PY" "$S/qa.py" "$W/work/bilingual.json" --out "$W/reports/qa.json"
-"$PY" "$S/rules_check.py" "$W/work/bilingual.json" --out "$W/reports/rules.json" \
-    --term-exceptions "$K/templates/term_exceptions.json"
-"$PY" "$S/emit_review.py" "$W/work/bilingual.json" --outdir "$W/work/review" --per-chunk 30 --mode patch
-#   → 审校 Agent 用 default/reasoning，不降级；只回 edits[{find,replace,reason}]
-"$PY" "$S/apply_fixes.py" "$W/work/bilingual.json" --fixdir "$W/work/review" \
-    --out "$W/work/bilingual_fixed.json" --log "$W/reports/changes.json"
+# 4) 【模型】同一条消息里并行发 M 个审校子代理，每个只读 review_NNN.packet.md
 
-# 7 脚注对照表 + 渲染 + 交付前自检
-"$PY" "$S/build_fn_index.py" "$W/work/bilingual_fixed.json" \
-    --out "$W/work/bilingual_idx.json" --report "$W/reports/fn_crossref.json"
-"$PY" "$S/build_pdf.py" "$W/work/bilingual_idx.json" <输出.pdf> "<标签>"
-"$PY" "$S/preflight.py" "$W/work/bilingual_idx.json" --pdf <输出.pdf> \
-    --assets "$W/work/assets" --out "$W/reports/preflight.json"
+# 5) 一条命令收尾：应用修订→Gate2→渲染→成品自检→回归六项→用量→快照→挂 Zotero
+"$PY" "$S/pipeline.py" deliver --work "$W" --label "<Author et al., 2026>" \
+      --item-key <ZoteroKey> --snapshot fixtures_full
 
-# 8 回归 + 9 挂回 Zotero + 10 用量
-"$PY" "$S/regression_check.py" <原文.pdf> "$W/work/regions.json" \
-    "$W/work/bilingual_idx.json" "$W/reports"
-"$PY" "$S/usage_report.py" "$W/work" --pages <页数> --out "$W/reports/usage_artifacts.md"
+# 6) 【模型】只做机器做不了的三件事：看摘要 manual 项、写 source_issues.md、迭代收口
+"$PY" "$S/iterate_commit.py" -v vX.Y -m "..."
 ```
 
-**子代理提示词要点**（不要逐条罗列 53 条规则，实测精简版质量持平、费用更低）：
-① 只输出中文；② 数字/百分数/引用编号/`^{}` 上标原样保留；③ 术语严格按给定术语表；
-④ 表题「表 N」、图题「图 N」开头；⑤ 参考文献/R 代码/布尔检索式不译；⑥ 不写译者注、不加解释。
-另附 `tm/term_fixes.json` 的历史错译清单，以及 1–2 条 `tm/error_patterns.json` 的整句范例。
+`prepare` 结尾会打印本次 chunk 数与**必须一次派完**的子代理计划；`check` 打印审校包数
+与每包条目数；`deliver` 最后输出 **15 行摘要**，只有其中 `manual` 列出的条目才需要人眼。
+任意时刻不确定进度就跑 `"$PY" "$S/pipeline.py" status --work "$W"`（只读，不重跑任何步骤）。
+
+### 2.2 子代理提示词模板（6 行，不要加长）
+
+```
+你是学术论文英译中译者/译审。读 <绝对路径>，按其中规则完成，只写结果文件 <绝对路径>。
+不改 en，不加译者注，数字/上标/术语严格照原文与术语表。
+写完后只回一行：done <条数>。
+```
+
+译者读 `chunk_NNN.json` + `TRANSLATION_GUIDE.md`；审校读 `review_NNN.packet.md`
+（本块机检 findings + 本块术语 + 待审条目已预先摘好，不必再让子代理自己去翻报告）。
+子代理自己会读指南，**不要把规则抄进提示词**——抄一遍就是一份额外的上下文账单。
+
+### 2.3 明令禁止（这四条是往返爆炸的主要来源）
+
+1. **逐页截图目视**。成品自检已脚本化（空页 / 图数 / 文本层 / 豆腐块 / 上标泄漏 /
+   题注编号 / 页数 / 体积），只有摘要 `manual` 列出的条目才看图，且一次最多 2 张。
+2. **逐个 grep 源脚本「看怎么实现的」**。要改就 `--help` 或直接读需要的 30 行；
+   在对话里探索脚本实现，等于把代码库当上下文烧。
+3. **为「确认一下」重跑同一条命令**。输出写文件、只 `tail`；不确定就跑 `pipeline.py status`。
+4. **串行派子代理**。所有 Agent 调用必须在同一条消息里；子代理之间无依赖。
+
+### 2.4 两道门禁在七步里的位置
+
+| 门禁 | 时机 | 实际执行者 | 判据 |
+|---|---|---|---|
+| Gate 1（骨架） | 第 1 步内自动 | `sanitize.py` + `preflight.py --stage skeleton` | `0 BLOCK` 才允许花钱翻译 |
+| Gate 2（终稿） | 第 5 步内自动 | `preflight.py` + 成品自检 + `regression_check.py` | 全文 `0 BLOCK` 且 `FAIL` 为 0 |
+
+需要手动介入时才单独调用的底层能力：`layout_probe.py --apply`（auto 档版面修补，
+`prepare` 已内置）、`fix_generic.py`（特殊版面手填 `CONFIG[paper_key]` 8 个字段）、
+`emit_review.py` / `apply_fixes.py`（审校包与打补丁）、`build_fn_index.py` / `build_pdf.py`
+（脚注对照与渲染）、`build_base_glossary.py` / `autometa.py`（术语底与元信息，
+重建术语底时才跑）。
 
 ## 3. 迭代协议（WorkBuddy 落地版）—— 这是本 skill 的特色，每篇必须走完
 
@@ -176,7 +184,7 @@ MIDDLE=$(find "$W/work/mineru" -name "*_middle.json" | head -1)
 |---|---|---|
 | 1 | 归类本篇所有 FAIL/WARN：**尺子错 / 译文错 / 原文问题 / 新版面特性** | `$W/reports/` 下的 qa.json、rules.json、preflight.json、reg_*.log |
 | 2 | 尺子错 → 修检查器，**改后必跑黄金集** | `$S/qa.py` / `rules_check.py` / `audit_document.py`；`$PY "$S/regression_suite.py" --fixtures "$K/fixtures" --verbose` |
-| 3 | 新版面特性 → 在 SKILL.md「工程规则」加**新的编号条目**（当前到 83，下一条从 84 起） | `$K/SKILL.md` |
+| 3 | 新版面特性 → 在 SKILL.md「工程规则」加**新的编号条目**（当前到 91，下一条从 92 起） | `$K/SKILL.md` |
 | 4 | 译文错 → 改译文 + 回流翻译记忆 | `$PY "$S/build_memory.py" --changes "$W/reports/changes*.json" --tm "$K/tm"`（增量合并，不覆盖历史；**v2.27 起自动分层**：`--report` 出判定报告，跨词切片只留档不注入、与本篇术语表冲突的让位，见规则 83） |
 | 5 | 原文问题 → 单独立表，不得靠译文掩盖 | `$W/reports/source_issues.md`（模板 `$K/templates/source_issues_template.md`） |
 | 6 | 黄金集单调增长：**每篇新增 full + extract 两个案例** | `$PY "$S/snapshot_case.py" --kind full ... --fixtures "$K/fixtures"`；`--kind extraction` 加 `--must-contain/--must-not-contain` 守读序与 OCR 污染；改了回流逻辑再加 `--kind memory --changes <changes.json>` 锁判定（`fixtures/mem_inject` 即此例） |
@@ -228,7 +236,7 @@ MIDDLE=$(find "$W/work/mineru" -name "*_middle.json" | head -1)
 | 首页 / README | `README.md`：定位、产出形态、快速开始、仓库结构、脚本速查、质量体系、迭代机制、隐私边界、常见坑。顶部状态表由 `scripts/check_readme.py` 与真实来源对账，`iterate_commit.py` 强制校验（规则 64）；数字用 `--fix` 刷，文字人工改 |
 | 黄金测试集 | 公开合成 `fixtures/` 16 案例 **16/16 PASS**；本机全强度 `fixtures_full/` 21 案例 **21/21 PASS**（gitignored，v2.28 新增 dghnptz2_full / dghnptz2_extract） |
 | 公开版 | `scripts/public_sanitize.py` 生成 `dist/public`（已 gitignore）；发布指南 `PUBLIC-RELEASE.md`、第 9 节。**私有主库仍是唯一真源，全强度 fixtures 不降级** |
-| 翻译记忆 | 89 条词级纠正（可注入子集按规则 83 分层）+ 10 条整句模式（v2.28 回流 DGHNPTZ2） |
+| 翻译记忆 | 99 条词级纠正（可注入子集按规则 83 分层）+ 10 条整句模式（v2.28 回流 DGHNPTZ2） |
 | 术语例外 | `templates/term_exceptions.json`（`translog` 待核实） |
 | 已处理篇目 | 16+ 篇（见工作区 `zotero-translate/<key>/` 与 `CHANGELOG.md`） |
 

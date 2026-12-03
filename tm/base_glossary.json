@@ -1,0 +1,557 @@
+{
+ "meta": {
+  "note": "跨篇基础术语底，由 build_base_glossary.py 从历史 glossary_meta.json 汇总；autometa.py 会按本篇正文命中情况裁剪后注入。冲突/解释型条目已剔除。",
+  "source_papers": 18,
+  "entries": 137
+ },
+ "glossary": [
+  [
+   "age-related hearing loss",
+   "年龄相关性听力损失"
+  ],
+  [
+   "anthropometric",
+   "人体测量"
+  ],
+  [
+   "ase",
+   "ASE"
+  ],
+  [
+   "association",
+   "关联"
+  ],
+  [
+   "audiogram",
+   "听力图"
+  ],
+  [
+   "audiometric",
+   "听力学"
+  ],
+  [
+   "binary",
+   "二值"
+  ],
+  [
+   "bmi",
+   "BMI"
+  ],
+  [
+   "bmi z-score",
+   "BMI z 评分"
+  ],
+  [
+   "body mass index",
+   "体质指数"
+  ],
+  [
+   "childhood obesity",
+   "儿童肥胖"
+  ],
+  [
+   "cluster",
+   "聚类"
+  ],
+  [
+   "cluster analysis",
+   "聚类分析"
+  ],
+  [
+   "coefficient",
+   "系数"
+  ],
+  [
+   "cohort",
+   "队列"
+  ],
+  [
+   "confidence interval",
+   "置信区间"
+  ],
+  [
+   "confounder",
+   "混杂因素"
+  ],
+  [
+   "confounders",
+   "混杂因素"
+  ],
+  [
+   "construction worker",
+   "建筑工人"
+  ],
+  [
+   "contextual effect",
+   "情境效应"
+  ],
+  [
+   "continuous",
+   "连续"
+  ],
+  [
+   "correlation",
+   "相关"
+  ],
+  [
+   "correlation coefficient",
+   "相关系数"
+  ],
+  [
+   "covariate",
+   "协变量"
+  ],
+  [
+   "cross-sectional",
+   "横断面"
+  ],
+  [
+   "cross-sectional design",
+   "横断面设计"
+  ],
+  [
+   "cross-sectional study",
+   "横断面研究"
+  ],
+  [
+   "cross-validation",
+   "交叉验证"
+  ],
+  [
+   "diet",
+   "饮食"
+  ],
+  [
+   "distribution",
+   "分布"
+  ],
+  [
+   "dose-response",
+   "剂量-反应"
+  ],
+  [
+   "double burden of malnutrition",
+   "营养不良双重负担"
+  ],
+  [
+   "em algorithm",
+   "EM 算法"
+  ],
+  [
+   "endogenous peer effect",
+   "内生同伴效应"
+  ],
+  [
+   "ese",
+   "ESE"
+  ],
+  [
+   "estimate",
+   "估计"
+  ],
+  [
+   "evidence",
+   "证据"
+  ],
+  [
+   "excess weight",
+   "体重超标"
+  ],
+  [
+   "exclusion criteria",
+   "排除标准"
+  ],
+  [
+   "exposure",
+   "暴露"
+  ],
+  [
+   "false discovery rate",
+   "错误发现率"
+  ],
+  [
+   "fixed effect",
+   "固定效应"
+  ],
+  [
+   "fixed effects",
+   "固定效应"
+  ],
+  [
+   "follow-up",
+   "随访"
+  ],
+  [
+   "food environment",
+   "食物环境"
+  ],
+  [
+   "grade",
+   "年级"
+  ],
+  [
+   "group-based trajectory model",
+   "基于组的轨迹模型"
+  ],
+  [
+   "hearing conservation program",
+   "听力保护计划"
+  ],
+  [
+   "hearing loss",
+   "听力损失"
+  ],
+  [
+   "hearing threshold",
+   "听阈"
+  ],
+  [
+   "hearing trajectory",
+   "听力轨迹"
+  ],
+  [
+   "heterogeneity",
+   "异质性"
+  ],
+  [
+   "inclusion criteria",
+   "纳入标准"
+  ],
+  [
+   "individual-level",
+   "个体层面"
+  ],
+  [
+   "informed consent",
+   "知情同意"
+  ],
+  [
+   "institutional",
+   "制度性"
+  ],
+  [
+   "instrumental variable",
+   "工具变量"
+  ],
+  [
+   "interaction",
+   "交互作用"
+  ],
+  [
+   "intercept",
+   "截距"
+  ],
+  [
+   "intervention",
+   "干预"
+  ],
+  [
+   "latent class",
+   "潜在类别"
+  ],
+  [
+   "latent process",
+   "潜在过程"
+  ],
+  [
+   "latent trajectory",
+   "潜在轨迹"
+  ],
+  [
+   "likelihood ratio test",
+   "似然比检验"
+  ],
+  [
+   "linear predictor",
+   "线性预测子"
+  ],
+  [
+   "logit",
+   "logit"
+  ],
+  [
+   "longitudinal",
+   "纵向"
+  ],
+  [
+   "malnutrition",
+   "营养不良"
+  ],
+  [
+   "maximum likelihood",
+   "极大似然"
+  ],
+  [
+   "mixed model",
+   "混合模型"
+  ],
+  [
+   "multi-trajectory",
+   "多轨迹"
+  ],
+  [
+   "multilevel",
+   "多水平"
+  ],
+  [
+   "multilevel logistic regression",
+   "多水平 logistic 回归"
+  ],
+  [
+   "multiplicity",
+   "多重性"
+  ],
+  [
+   "musc",
+   "MUSC"
+  ],
+  [
+   "noise exposure",
+   "噪声暴露"
+  ],
+  [
+   "nonparametric",
+   "非参数"
+  ],
+  [
+   "obesity",
+   "肥胖"
+  ],
+  [
+   "obesogenic",
+   "致肥胖"
+  ],
+  [
+   "occupational cohort",
+   "职业队列"
+  ],
+  [
+   "occupational noise",
+   "职业噪声"
+  ],
+  [
+   "outcome",
+   "结局"
+  ],
+  [
+   "overweight",
+   "超重"
+  ],
+  [
+   "overweight or obese",
+   "超重或肥胖"
+  ],
+  [
+   "overweight/obesity",
+   "超重/肥胖"
+  ],
+  [
+   "parametric",
+   "参数"
+  ],
+  [
+   "participant",
+   "受试者"
+  ],
+  [
+   "participants",
+   "受试者"
+  ],
+  [
+   "peer effect",
+   "同伴效应"
+  ],
+  [
+   "percentile",
+   "百分位"
+  ],
+  [
+   "permanent threshold shift",
+   "永久性阈移"
+  ],
+  [
+   "phenotype",
+   "表型"
+  ],
+  [
+   "physical activity",
+   "体力活动"
+  ],
+  [
+   "point estimate",
+   "点估计"
+  ],
+  [
+   "policy",
+   "政策"
+  ],
+  [
+   "posterior probability",
+   "后验概率"
+  ],
+  [
+   "presbycusis",
+   "老年性聋"
+  ],
+  [
+   "prevalence",
+   "患病率"
+  ],
+  [
+   "primary outcome",
+   "主要结局"
+  ],
+  [
+   "primary school",
+   "小学"
+  ],
+  [
+   "pure-tone",
+   "纯音"
+  ],
+  [
+   "pure-tone audiometry",
+   "纯音测听"
+  ],
+  [
+   "quadratic",
+   "二次"
+  ],
+  [
+   "questionnaire",
+   "问卷"
+  ],
+  [
+   "r package",
+   "R 包"
+  ],
+  [
+   "random effect",
+   "随机效应"
+  ],
+  [
+   "record",
+   "记录"
+  ],
+  [
+   "reference",
+   "参照"
+  ],
+  [
+   "regression",
+   "回归"
+  ],
+  [
+   "regression analysis",
+   "回归分析"
+  ],
+  [
+   "residual",
+   "残差"
+  ],
+  [
+   "robust standard error",
+   "稳健标准误"
+  ],
+  [
+   "rural",
+   "农村"
+  ],
+  [
+   "sample",
+   "样本"
+  ],
+  [
+   "school canteen",
+   "学校食堂"
+  ],
+  [
+   "school environment",
+   "学校环境"
+  ],
+  [
+   "school staff",
+   "学校教职工"
+  ],
+  [
+   "school-level",
+   "学校层面"
+  ],
+  [
+   "screening",
+   "筛查"
+  ],
+  [
+   "secular trend",
+   "长期趋势"
+  ],
+  [
+   "sedentary behaviour",
+   "久坐行为"
+  ],
+  [
+   "sensitivity analysis",
+   "敏感性分析"
+  ],
+  [
+   "slope",
+   "斜率"
+  ],
+  [
+   "socioeconomic status",
+   "社会经济地位"
+  ],
+  [
+   "stage",
+   "阶段"
+  ],
+  [
+   "standard deviation",
+   "标准差"
+  ],
+  [
+   "standard error",
+   "标准误"
+  ],
+  [
+   "statistically significant",
+   "有统计学意义"
+  ],
+  [
+   "surveillance",
+   "监测"
+  ],
+  [
+   "systematic review",
+   "系统综述"
+  ],
+  [
+   "threshold",
+   "听阈"
+  ],
+  [
+   "two-sided",
+   "双侧"
+  ],
+  [
+   "undernutrition",
+   "营养不良"
+  ],
+  [
+   "unsupervised learning",
+   "无监督学习"
+  ],
+  [
+   "urban",
+   "城市"
+  ],
+  [
+   "vending machine",
+   "自动售货机"
+  ],
+  [
+   "waist circumference",
+   "腰围"
+  ]
+ ]
+}

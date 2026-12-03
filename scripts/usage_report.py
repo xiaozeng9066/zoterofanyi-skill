@@ -98,6 +98,44 @@ def load_items(files, key="en"):
     return total
 
 
+def cache_volume(workdir):
+    """从 cache.jsonl 复原「本篇翻译总量」（跨轮次）。
+
+    为什么要它：v2.29 起命中缓存的条目不再重新分块，`chunk_*.json` 只剩本轮新增的几条；
+    只用 chunk/trans 相加，会把一篇 100 条的论文报成「译了 1 条、62 token」（实测）。
+    cache 里有 id + zh，配 skeleton_fn.json 的 id→en 就能还原真实总量。
+    """
+    w = Path(workdir)
+    cache = w / "cache.jsonl"
+    skel = w / "skeleton_fn.json"
+    if not cache.is_file() or not skel.is_file():
+        return None
+    try:
+        en_by_id = {}
+        for b in (json.loads(skel.read_text(encoding="utf-8")).get("blocks") or []):
+            en_by_id[b.get("id")] = len(b.get("en") or "")
+        n = n_en = n_zh = 0
+        for line in cache.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            zh = d.get("zh") or ""
+            if not zh:
+                continue
+            n += 1
+            n_zh += len(zh)
+            n_en += en_by_id.get(d.get("id"), 0) or int(len(zh) * 1.6)
+        if n:
+            return {"items": n, "en_chars": n_en, "zh_chars": n_zh}
+    except Exception:
+        return None
+    return None
+
+
 def span_minutes_files(files):
     ts = [os.path.getmtime(f) for f in files if os.path.exists(f)]
     if len(ts) < 2:
@@ -162,6 +200,11 @@ def main():
             for e in (x.get("edits") or []):
                 rv_out += len(e.get("replace", "")) + len(e.get("reason", ""))
 
+    # 翻译量以 cache 为准（跨轮次、不受「本轮只补几条」影响）；cache 缺失才用本轮 chunk/trans
+    cvol = cache_volume(a.workdir[0]) if a.workdir else None
+    if cvol and cvol["items"] > tr_files:
+        tr_in, tr_out, tr_files = cvol["en_chars"], cvol["zh_chars"], cvol["items"]
+
     t_in = tr_in / EN_CPT + rv_in / EN_CPT
     t_out = tr_out / ZH_CPT + rv_out / ZH_CPT
 
@@ -203,6 +246,20 @@ def main():
                         else "**未记录（须从服务商用量页抄，勿估算）**")),
     ]
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    # 机器可读副本：pipeline deliver 直接读它出摘要，避免两套口径各算一遍
+    # （实测摘要里的 token 与报告里的差 2 倍以上时，人只会相信其中一个）。
+    try:
+        jp = Path(str(a.out) + ".json") if a.out else None
+        if jp:
+            jp.write_text(json.dumps({
+                "pages": pages, "trans_items": tr_files,
+                "tokens_in_est": round(t_in), "tokens_out_est": round(t_out),
+                "model": model, "cost_est": (round(cost, 4) if cost is not None else None),
+                "minutes_mineru": round(m_mineru or 0, 1), "minutes_trans": round(m_trans or 0, 1),
+                "minutes_review": round(m_review or 0, 1), "source": "cache+artifacts",
+            }, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:
+        pass
     md = [f"### 用量自报（{stamp}）", "", "| 项 | 值 |", "|---|---|"]
     md += [f"| {k} | {v} |" for k, v in rows]
     md += ["", "> token 为按字符折算的**估算值**，仅覆盖翻译与审校产物，**不含 agent 编排上下文**；",

@@ -109,6 +109,11 @@ def covered_by_equiv(num, en, zh):
     #    只对「01–09」这种两位前导零的整数放行，且去零后的数字必须真的出现在译文里。
     if re.fullmatch(r"0\d", tok) and re.search(r"(?<!\d)" + tok.lstrip("0") + r"(?!\d)", zh):
         return True
+    # 0b) 区间端点的中文数词：Grades 1–6 ↔ 一至六年级、1–2 岁 ↔ 一至两岁。
+    #     端点是 1/2/3… 时中文常写成「一/二/三 + 至/到 + 数词」，逐字比对必然报「数字丢失」。
+    if re.fullmatch(r"[1-9]", tok) and re.search(r"(?<!\d)" + tok + r"\s*[–\-~至到]\s*\d", en) \
+            and re.search(r"[一二三四五六七八九十两]\s*[至到~–\-]\s*[一二三四五六七八九十两]", zh):
+        return True
     # 1) 数量级写法：1.5 billion ↔ 15亿
     try:
         val = float(tok)

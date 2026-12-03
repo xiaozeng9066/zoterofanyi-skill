@@ -8,6 +8,47 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.29 — 2026-12-03 · 把「慢和贵」当 bug 修：主会话往返 −92%、token −89%（规则 87 / 88 / 89 / 90 / 91）
+
+- 起因：用户反馈「非常耗时、token 非常大」。倒查会话日志 `rawUsage` 逐条汇总（**实测，非估算**）：
+  Ye 2026（9 页）主会话 **190 次调用 / 32.6M 输入 / 31 分钟**，同 session 的 31 个翻译审校子代理
+  合计只有 **5.8M 输入**；Lie 2016（22 页）主会话 176 次 / 18.1M / 92 分钟。**9 页比 22 页更贵**，
+  因为主会话复用了上一轮的 200k 上下文。结论：成本 90% 在编排，不在翻译（规则 87）。
+- **准确 / 少错**（两篇验证，均 Zotero sci02 无译本条目）：
+  * Zhu 2026（BMC Pediatr，11 页，`WSDET48Q`）：Gate 1/2 **0 BLOCK**，qa **FAIL 0**/WARN 1，
+    rules **FAIL 0**/WARN 5，成品自检 0 BLOCK/0 WARN，回归六项全 OK，30 页 / 1.91 MB。
+  * Xu 2026（Front Public Health，17 页，`LATPBSRV`）：Gate 1/2 **0 BLOCK**，qa **FAIL 0**/WARN 28，
+    rules **FAIL 0**/WARN 13，回归六项全 OK，46 页 / 3.55 MB。
+  * 修尺子 4 处：`mark_sections` 认不出「1. Author… 2020」式编号文献（BMC 篇 0 个块被标记，
+    白译 5 千字符；Frontiers 篇 200 条里 166 条才是正文）；R3.1 把期刊元信息行（`@163.com` 里的点）
+    当句子，一页刷出 15 条 WARN；qa 不认「一至六年级 ↔ 1–6」区间端点；R1.4 把
+    「physiologically plausible range」当限定语。
+- **速度**：Xu 2026 全流程 **9.2 分钟**（含当轮脚本返工），其中纯流程环节约 6 分钟；
+  对比 Ye 2026 的 31 分钟 / 9 页 → **0.54 分钟/页 vs 3.4 分钟/页（−84%）**。
+- **成本**：Xu 2026 主会话 **57 次调用 / 9.48M 输入**，其中**纯流程 29 次 / 3.21M**（其余为当轮改脚本）；
+  子代理 18 个 / 4.09M。按纯流程算 ≈ **0.43M token/页**，对比 Ye 2026 的 3.93M/页 → **−89%**；
+  调用数 **1.7 次/页 vs 21 次/页 → −92%**。产物估算 54.4k 输入 / 23.0k 输出（翻译+审校）。
+  **实际费用未记录**（无账单口径）。
+- 新增能力（全部 0 token，见规则 88）：
+  `scripts/autometa.py`（Zotero 元信息 + 跨篇术语底按本篇命中裁剪，替代手写 40–180 条术语）、
+  `scripts/build_base_glossary.py` + `tm/base_glossary.json`（17 篇 831 条 → 137 条跨篇底）、
+  `scripts/layout_probe.py`（版面自检，auto 档原地修 / report 档只报 id）、
+  `pipeline.py deliver`（应用修订→Gate 2→渲染→成品自检→回归→用量→快照→Zotero→15 行摘要）、
+  `write_packets()`（每个审校子代理一个单文件包，42KB→22KB）、`edge_capable()`（渲染能力位探测一次缓存）。
+- **文档同源**：`WORKBUDDY-ADAPTER.md` 第 2 节从 16 条脚本序列**改写为 7 步快速通道**
+  （含 2.2 六行子代理提示词、2.3 四条禁令、2.4 两道门禁落位表），旧脚本改为「需手动介入时才用」；
+  `GATES.md` 新增「往返预算」一关（≤40 次调用/篇、≤0.6 分钟/页），计数字段同步为规则 91 / 案例 16+25 / 记忆 99+10。
+- **黄金集**：公开 `fixtures/` **16/16 PASS**；全强度 `fixtures_full/` **25/25 PASS**
+  （新增 `zhu2026_full` / `zhu2026_extract` / `xu2026_full` / `xu2026_extract`）。
+- **学到的东西**：
+  1. 省 token 的唯一有效杠杆是**减少主会话往返**——每往返一次就要重发整个上下文（本机实测 110–225k）；
+     压翻译、压审校（占 9%）几乎没用。
+  2. 「先试 HTML 渲染、失败回退」这类**每轮都重试**的动作，必须变成一次探测 + 机器能力位。
+  3. 自动生成的资产必须带**歧义防线**：跨领域术语底（听力学 threshold→听阈）注入肥胖论文会把
+     正确译文判成错译；宁可少注入，留给人补。
+  4. 版面自检的 auto 档必须**防误删**：包含式去重会把 title 和「Supplementary material」小标题删掉；
+     题注判定要排除「Table 1 shows…」这类正文句。
+
 ## v2.28 — 2026-12-03 · Ye 2026（Frontiers 单栏，9 页）：软连字符断词 + 日期前导零 + 页数探测（规则 84 / 85 / 86）
 
 - 篇目：Ye J, Ye Y, Zhong R. *Monitoring undernutrition and excess weight through routine school health

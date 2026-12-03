@@ -114,15 +114,10 @@ def collect(work, skill_version="unknown", label=""):
     r["images"] = sum(1 for b in blocks if b.get("image"))
     r["no_translate"] = sum(1 for b in blocks if b.get("no_translate"))
 
-    # 翻译条数（chunks）
-    n_items = 0
-    chunk_dir = work / "work" / "chunks"
-    if chunk_dir.exists():
-        for cf in sorted(chunk_dir.glob("chunk_*.json")):
-            d = _first_json(cf)
-            if isinstance(d, dict):
-                n_items += len(d.get("items") or [])
-    r["translated_items"] = n_items
+    # 翻译条数：以「终稿里真的有中文的块」为准，而不是 chunk 文件里的条数——
+    # 命中缓存重跑时（v2.29 起很常见）chunk 只剩 1 条新条目，用 chunk 统计会把一篇 100 条的
+    # 文章报成「译了 1 条」，连带 usage 估算也失真。
+    r["translated_items"] = sum(1 for b in blocks if _count_zh(b.get("zh") or "") >= 2)
 
     # 修订数（fixes）
     n_fix = 0

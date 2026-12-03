@@ -761,5 +761,85 @@
   "item": "p8-0",
   "src": "DGHNPTZ2",
   "inject": true
+ },
+ {
+  "wrong": "指出",
+  "right": "提示",
+  "ctx_before": "tcher（2008a）",
+  "item": "p13-3",
+  "src": "C5VXX644",
+  "inject": true
+ },
+ {
+  "wrong": "班级",
+  "right": "教室",
+  "ctx_before": "再次随机分配到新的",
+  "item": "p12-4",
+  "src": "C5VXX644",
+  "inject": true
+ },
+ {
+  "wrong": "切点",
+  "right": "界值",
+  "ctx_before": "特异性",
+  "item": "p2-1",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "夹心",
+  "right": "面包",
+  "ctx_before": "观测层面核加权",
+  "item": "p5-7",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "预设",
+  "right": "针对性",
+  "ctx_before": "原有三项",
+  "item": "p5-9",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "稳健",
+  "right": "一致",
+  "ctx_before": "异方差",
+  "item": "p7-11",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "补充",
+  "right": "额外",
+  "ctx_before": "出生日期与年龄范围",
+  "item": "p8-figure-p8_figure_1",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "一致性",
+  "right": "均匀",
+  "ctx_before": "这些研究支持非",
+  "item": "p12-8",
+  "src": "LATPBSRV",
+  "inject": true
+ },
+ {
+  "wrong": "冲刺",
+  "right": "速度",
+  "ctx_before": "",
+  "item": "p2-5",
+  "src": "WSDET48Q",
+  "inject": true
+ },
+ {
+  "wrong": "综合",
+  "right": "次要",
+  "ctx_before": "作为单一的",
+  "item": "p7-2",
+  "src": "WSDET48Q",
+  "inject": true
  }
 ]

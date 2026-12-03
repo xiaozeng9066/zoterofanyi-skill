@@ -35,6 +35,10 @@ CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然
 # ---- R1.4 限定词 / 否定 / 比较 ----
 HEDGE_EN = re.compile(r"\b(may|might|could|suggest(s|ed)?|appear(s|ed)?|likely|possibly"
                       r"|potentially|tend(s|ed)? to|seem(s|ed)?|plausibl[ey]|prima facie)\b", re.I)
+# 「physiologically plausible range/values」是数据合理性判断，不是对结论的限定——
+# 术语表里的 plausibility/plausible range 属方法学表述，命中会报假 FAIL（Zhu 2026 p3-5 实测）。
+HEDGE_NOISE = re.compile(r"plausibl[ey]\s+(ranges?|values?|measurements?|estimates?|limits?)"
+                         r"|physiologically\s+plausibl[ey]", re.I)
 HEDGE_ZH = ["不应", "不宜", "不可", "可能", "或许", "也许", "似乎", "提示", "倾向于", "有望", "未必", "表面上", "大致", "能否",
             "通常", "常常", "一般", "典型", "往往", "大体", "多半", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
 # 这些不是否定：whether or not / Yes or No / yes-no
@@ -133,11 +137,22 @@ def main():
             add("R3.2", "FAIL", b["id"], "缺原文页码", en[:80])
         if b.get("kind") == "para" and en:
             core = re.sub(r"\^\{[^}]*\}\s*$", "", en.rstrip())
+            # 期刊首页的元信息行（通讯邮箱/收稿日期/引用格式/作者与单位）本来就不以句号结尾，
+            # 旧判据只看"有没有 .!?"，而 `xxx@163.com` 里的点让它被当成句子 → 一页刷出十几条 WARN。
+            meta_like = (
+                "@" in core or "http" in core.lower() or "doi" in core.lower()
+                or re.search(r"\b(RECEIVED|REVISED|ACCEPTED|PUBLISHED|EDITED BY|REVIEWED BY"
+                             r"|CITATION|CORRESPONDENCE|KEYWORDS|Supplementary material)\b", core, re.I)
+                or re.search(r"\(\d{4}\)", core[:80]))
             non_sentence = (not re.search(r"[.!?]", core) and (
                 "@" in core or re.search(r"\b(University|Institute|College|Department|E-mail"
                                          r"|Keywords|JEL)\b", core) or re.search(r"\d=\w+", core)))
             follows_equation = (i + 1 < len(blocks) and blocks[i + 1].get("kind") == "equation")
-            if not TERM_END.search(core) and not non_sentence and not follows_equation:
+            # 跨页续句：本段被页面/表格切断，下一块小写起首 → 原文形态，不是译文截断
+            nxt = (blocks[i + 1].get("en") or "").strip() if i + 1 < len(blocks) else ""
+            cross_page = bool(nxt) and nxt[:1].islower() and not b.get("caption_en")
+            if (not TERM_END.search(core) and not non_sentence and not follows_equation
+                    and not cross_page and not meta_like):
                 add("R3.1", "WARN", b["id"], "段落不以终止标点结尾（可能截断）", core[-90:])
         for k in ("id",):
             if not b.get(k):
@@ -164,6 +179,7 @@ def main():
         # R1.4 限定词
         # "could not / may not / might not" 是否定，不是限定；不摘出去会被当成"限定词丢失"
         en_hedge = re.sub(r"\b(could|may|might|can|would|will)\s+not\b", " ", en)
+        en_hedge = HEDGE_NOISE.sub(" ", en_hedge)
         if HEDGE_EN.search(en_hedge) and not any(h in zh for h in HEDGE_ZH):
             add("R1.4", "FAIL", bid, "原文有限定/不确定表述，译文未见对应限定词",
                 f"EN: {en[:110]} || ZH: {zh[:110]}")

@@ -245,8 +245,16 @@ def cmd_prepare(a):
     meta = Path(a.meta).resolve() if a.meta else work / "glossary_meta.json"
     if not pdf.is_file():
         raise SystemExit("源 PDF 不存在：%s" % pdf)
+    # meta 缺失时自动生成草稿（标题/期刊/DOI/年份来自 Zotero 条目，术语来自跨篇基础底）。
+    # 这一步以前是「读首页 → 抄元信息 → 手写 40 条术语」，十几次模型往返、全是确定性劳动。
     if not meta.is_file():
-        raise SystemExit("缺少 meta（术语表/标题）：%s" % meta)
+        print("[0/8] 自动生成 meta 草稿（autometa）")
+        cmd = [PY, HERE / "autometa.py", "--work", W]
+        if a.item_key:
+            cmd += ["--item-key", a.item_key]
+        sh(cmd, tail=20, needed=False)
+    if not meta.is_file():
+        raise SystemExit("缺少 meta（术语表/标题）：%s（autometa 也没生成出来）" % meta)
 
     # 模型名落盘：只有「派翻译子代理那一刻」的 Agent 知道当前模型，这里把它写进 work/model.txt，
     # 后续 usage_report.py 自动读取，换模型/换客户端不靠人记得传 --model（规则 79 的落地另一半）。
@@ -295,6 +303,10 @@ def cmd_prepare(a):
         print("\n[5b] 本篇版面修补：%s" % a.layout_fix)
         sh([PY, Path(a.layout_fix).resolve()], tail=8)
 
+    print("\n[5c] 版面自检 + 通用安全修补（layout_probe，0 token）")
+    sh([PY, HERE / "layout_probe.py", skel_fn, "--apply",
+        "--report", reports / "layout_issues.json"], tail=14, needed=False)
+
     print("\n[6/8] 清洗 + Gate 1（skeleton）")
     sh([PY, HERE / "sanitize.py", skel_fn, "--report", reports / "sanitize.json"], tail=3)
     sh([PY, HERE / "preflight.py", skel_fn, "--stage", "skeleton",
@@ -334,10 +346,12 @@ def cmd_prepare(a):
     print("  术语表        : %d 条" % ngl)
     print("  翻译指南      : %s" % gpath)
     timer.done()
-    print("\n  下一步：并行派 %d 个子代理，每个读" % len(chunk_files))
-    print("    %s/chunk_NNN.json  +  TRANSLATION_GUIDE.md" % chunks)
-    print("    写出 %s/trans_NNN.json  （{\"items\":[{\"id\":..,\"zh\":..}]}）" % chunks)
-    print("  全部写完后运行：python pipeline.py check --work %s" % W)
+    print("\n  下一步（必须一次派完，见规则 87）：")
+    print("    在**同一条消息里**并行发出 %d 个翻译子代理（逐个发＝串行，慢 %d 倍）：" % (len(chunk_files), len(chunk_files)))
+    for cf in chunk_files:
+        print("      读 %s + %s/TRANSLATION_GUIDE.md → 写 %s/trans_%s.json"
+              % (cf.name, chunks.name, chunks.name, cf.stem.split("_")[-1]))
+    print("    全部写完后运行：pipeline.py check --work %s" % W)
     print("=" * 62)
     return 0
 
@@ -430,6 +444,88 @@ def write_findings(work, qa_p, rules_p):
     return out, n_fail, n_warn, n_rule
 
 
+def write_packets(work, meta_path, qa_p, rules_p):
+    """为每个审校分块生成**单文件**审校包：条目 + 本块 findngs + 本块用到的术语。
+
+    为什么：以前一个审校子代理要读 3 个文件（review_NNN.json 14KB + 全篇 CHECK_FINDINGS.md
+    + 13KB 翻译指南），多数内容与它这一块无关。实测一个审校 agent 因反复读文件跑到 12 次调用、
+    50 万 input token。合成一个包后：1 次读、上下文体量减半、findings 不再跨块干扰。
+    """
+    review = Path(work) / "review"
+    gm = load_json(meta_path, {}) or {}
+    gl = []
+    for row in gm.get("glossary") or []:
+        if isinstance(row, (list, tuple)) and len(row) >= 2:
+            gl.append((str(row[0]), str(row[1])))
+        elif isinstance(row, dict):
+            gl.append((str(row.get("en") or ""), str(row.get("zh") or "")))
+
+    q = load_json(qa_p, {}) or {}
+    r = load_json(rules_p, {}) or {}
+    by_id = {}
+    for res in q.get("results") or []:
+        bid = res.get("id") or ""
+        for iss in res.get("issues") or []:
+            if isinstance(iss, (list, tuple)) and len(iss) >= 2:
+                lv, msg = str(iss[0]).upper(), str(iss[1])
+            elif isinstance(iss, dict):
+                lv, msg = str(iss.get("level") or "").upper(), str(iss.get("msg") or "")
+            else:
+                continue
+            if lv in ("FAIL", "BLOCK", "WARN"):
+                by_id.setdefault(bid, []).append("[%s] %s" % (lv, msg[:200]))
+    for f in r.get("findings") or []:
+        lv = str(f.get("level") or "").upper()
+        if lv in ("FAIL", "BLOCK", "WARN"):
+            bid = f.get("id") or ""
+            by_id.setdefault(bid, []).append("[%s %s] %s" % (
+                lv, f.get("rule") or "", str(f.get("msg") or f.get("evidence") or "")[:200]))
+
+    made = []
+    for rp in sorted(review.glob("review_*.json")):
+        items = (load_json(rp, {}) or {}).get("items") or []
+        if not items:
+            continue
+        text = " ".join(str(i.get("en") or "") for i in items).lower()
+        L = ["# 审校包 %s（%d 条）" % (rp.stem.replace("review_", "分块 "), len(items)), "",
+             "> 逐条对照 EN 与 ZH，**只回需要改的片段**。输出写到：%s" %
+             (Path(work) / "fixes" / rp.name.replace("review_", "fix_")), "",
+             "> fix 格式：{\"fixes\":[{\"id\":\"块id\",\"edits\":[{\"find\":\"原文片段\",\"replace\":\"改后\","
+             "\"reason\":\"一句理由\",\"severity\":\"high|mid|low\"}]}]}；find 必须在 zh 中**唯一出现**。", "",
+             "> 硬规则：数字/百分比/单位/p 值/DOI 与原文完全一致；上标 ^{n} 原样；不改 en；"
+             "不整段重写（除非错得离谱）；机构名与 dB/kHz 等保留英文属正常。", ""]
+
+        flagged = [(i, by_id.get(i.get("id") or "")) for i in items]
+        flagged = [(i, f) for i, f in flagged if f]
+        if flagged:
+            L += ["## 一、机器检查在本块命中的问题（逐条处理，确认误报也要在 reason 里说明）", ""]
+            for i, fs in flagged:
+                L.append("### %s" % (i.get("id") or ""))
+                for x in fs:
+                    L.append("- %s" % x)
+                L.append("")
+        else:
+            L += ["## 一、机器检查在本块无命中（仍需通读全块）", ""]
+
+        used = []
+        for en, zh in gl:
+            if en and en.lower() in text:
+                used.append("- %s -> %s" % (en, zh))
+        if used:
+            L += ["## 二、本块涉及的术语（以本节为准，已按篇内统一）", ""] + used[:80] + [""]
+
+        L += ["## 三、待审条目", ""]
+        for i in items:
+            L.append("### id=%s  kind=%s" % (i.get("id") or "", i.get("kind") or ""))
+            L.append("EN: %s" % str(i.get("en") or "").replace("\n", " "))
+            L.append("ZH: %s" % str(i.get("zh") or "").replace("\n", " "))
+            L.append("")
+        pp = rp.with_suffix(".packet.md")
+        pp.write_text("\n".join(L), encoding="utf-8")
+        made.append(pp)
+    return made
+
+
 def cmd_check(a):
     W = Path(a.work).resolve()
     work, reports = W / "work", W / "reports"
@@ -473,9 +569,11 @@ def cmd_check(a):
     sh([PY, HERE / "emit_review.py", bil, "--outdir", review,
         "--per-chunk", str(a.per_chunk), "--mode", "patch"], tail=4)
 
-    print("\n[5/5] 汇总必查清单")
+    print("\n[5/5] 汇总必查清单 + 生成单文件审校包")
     fpath, n_fail, n_warn, n_rule = write_findings(
         work, reports / "qa.json", reports / "rules_check.json")
+    packets = write_packets(work, work / "glossary_meta.json",
+                            reports / "qa.json", reports / "rules_check.json")
 
     rfiles = sorted(review.glob("review_*.json"))
     n_rev = sum(len((load_json(p, {}) or {}).get("items") or []) for p in rfiles)
@@ -486,9 +584,12 @@ def cmd_check(a):
     print("  规则检查      : %d 条命中" % n_rule)
     print("  审校分块      : %d 个 / %d 条" % (len(rfiles), n_rev))
     print("  必查清单      : %s" % fpath)
-    print("\n  下一步：并行派 %d 个审校子代理，各读 review_NNN.json + CHECK_FINDINGS.md" % len(rfiles))
-    print("    写出 %s/fixes/fix_NNN.json" % work)
-    print("  全部写完后运行：python pipeline.py finish --work %s" % W)
+    print("  审校包        : %d 个（每个含 本块 findings + 本块术语 + 待审条目）" % len(packets))
+    print("\n  下一步（必须一次派完）：在同一条消息里并行发 %d 个审校子代理" % len(rfiles))
+    for p in packets:
+        print("    读 %s → 写 %s" % (p.name, p.name.replace(".packet.md", ".json")
+                                     .replace("review_", "fix_")))
+    print("    全部写完后运行：pipeline.py deliver --work %s ..." % W)
     timer.done()
     print("=" * 62)
     return 0
@@ -654,6 +755,217 @@ def cmd_status(a):
     return 0
 
 
+# ────────────────────────────── deliver ──────────────────────────────
+LPCFG = SKILL / "local_config.json"
+
+
+def _cfg():
+    try:
+        return json.loads(LPCFG.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _cfg_save(cfg):
+    try:
+        LPCFG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def edge_capable(force_probe=False):
+    """Edge/Chromium 无头打印是否可用——探测一次记进 local_config，之后不再重试。
+
+    规则：本机 `--headless=new` 会静默退出不产 PDF（v2.28 实测）。以前每次渲染都先试
+    HTML 路线、失败再回退，白花两次往返 + 十几秒；现在把结论缓存成机器能力位。
+    """
+    cfg = _cfg()
+    r = cfg.get("render") or {}
+    if not force_probe and "edge_headless_ok" in r:
+        return bool(r["edge_headless_ok"])
+    exe = ((cfg.get("browser") or "") or "").strip()
+    ok = False
+    if exe and Path(exe).is_file():
+        try:
+            import tempfile
+            td = Path(tempfile.mkdtemp(prefix="edgeprobe"))
+            html = td / "t.html"
+            html.write_text("<html><body><h1>中文 probe</h1></body></html>", encoding="utf-8")
+            out = td / "t.pdf"
+            p = subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-sandbox",
+                                "--print-to-pdf=%s" % out, html.as_uri()],
+                               capture_output=True, timeout=45)
+            ok = out.is_file() and out.stat().st_size > 1024
+        except Exception:
+            ok = False
+    cfg.setdefault("render", {})["edge_headless_ok"] = ok
+    cfg["render"]["probed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    _cfg_save(cfg)
+    print("  [render] Edge 无头打印探测：%s（已记入 local_config，后续不再试）"
+          % ("可用" if ok else "不可用 → 直接用 reportlab"))
+    return ok
+
+
+def _digest(work, reports, out_pdf, render_route, extra):
+    """把一整轮的关键数字压成一块 15 行内的摘要——主会话只读这一块。"""
+    def cj(p, k, d=0):
+        v = load_json(p, {}) or {}
+        return v.get(k, d) if isinstance(v, dict) else d
+
+    print("\n" + "#" * 62)
+    print("# DELIVER 摘要（本块即全部结论，无需再翻报告）")
+    print("#" * 62)
+    print("  成品          : %s" % out_pdf)
+    if out_pdf and Path(out_pdf).is_file():
+        print("  体积/页数     : %.2f MB / %s 页"
+              % (Path(out_pdf).stat().st_size / 1048576, extra.get("pages", "?")))
+    print("  渲染路线      : %s%s" % (render_route,
+          "  [!] 降级版式" if str(render_route).startswith("reportlab") else ""))
+    print("  Gate 1 / 2    : %s / %s BLOCK" % (extra.get("g1", "?"), extra.get("g2", "?")))
+    print("  成品自检      : BLOCK %s / WARN %s（preflight --pdf）"
+          % (extra.get("pf_block", "?"), extra.get("pf_warn", "?")))
+    print("  回归六项      : %s" % extra.get("reg", "未跑"))
+    print("  qa / rules    : FAIL %s / WARN %s ｜ FAIL %s / WARN %s"
+          % (extra.get("qa_fail", "?"), extra.get("qa_warn", "?"),
+             extra.get("rule_fail", "?"), extra.get("rule_warn", "?")))
+    print("  块数/译条/修订: %s / %s / %s" % (extra.get("blocks", "?"), extra.get("items", "?"),
+                                             extra.get("fixes", "?")))
+    print("  用量(产物估算): 输入 %s / 输出 %s tokens ｜ 模型 %s"
+          % (extra.get("tin", "?"), extra.get("tout", "?"), extra.get("model", "?")))
+    if extra.get("att") or extra.get("note") or extra.get("verify"):
+        print("  Zotero        : 附件 %s ｜ 笔记 %s ｜ 回读 %s"
+              % (extra.get("att", "-"), extra.get("note", "-"), extra.get("verify", "-")))
+    if extra.get("snapshot"):
+        print("  黄金集快照    : %s" % extra["snapshot"])
+    if extra.get("manual"):
+        print("\n  仍需人工看一眼（脚本判不了的部分）：")
+        for m in extra["manual"]:
+            print("    - %s" % m)
+    print("\n  报告：%s" % reports)
+    print("#" * 62)
+
+
+def cmd_deliver(a):
+    """finish + 成品自检 + 回归 + 用量 + 快照 + Zotero 挂回，一条命令跑完整个收尾。
+
+    为什么：以前收尾是 30–40 次「跑一段 → 看输出 → 再跑一段」，每段一次模型往返，
+    每次都要重发整个上下文。这些步骤没有任何一步需要模型判断。
+    """
+    W = Path(a.work).resolve()
+    work, reports = W / "work", W / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    extra = {}
+
+    # 渲染路线：沿用机器能力位，不再「先试 HTML、失败回退」
+    no_edge = a.no_edge or not edge_capable()
+    ns = argparse.Namespace(work=str(W), out_pdf=a.out_pdf, label=a.label,
+                            skip_pdf=False, no_edge=no_edge)
+    rc = cmd_finish(ns)
+    if rc:
+        return rc
+    out_pdf = str(Path(a.out_pdf).resolve()) if a.out_pdf else str(W / (W.name + "_双语.pdf"))
+    final = work / "bilingual_final.json"
+    if not final.is_file():
+        final = work / "bilingual_fixed.json"
+
+    # 成品自检（必须带 --pdf：空页/图数/文本层只有给了 PDF 才查得到）
+    print("\n[post 1/5] 成品自检（preflight --pdf）")
+    sh([PY, HERE / "preflight.py", final, "--stage", "full", "--assets", work / "assets",
+        "--pdf", out_pdf, "--out", reports / "preflight_pdf.json"], tail=12, needed=False)
+    pf = load_json(reports / "preflight_pdf.json", {}) or {}
+    cnt = (pf.get("counts") or {})
+    extra["pf_block"], extra["pf_warn"] = cnt.get("BLOCK", 0), cnt.get("WARN", 0)
+    manual = [x.get("msg", "")[:100] for x in (pf.get("issues") or [])
+              if x.get("level") in ("BLOCK", "WARN")][:6]
+    extra["manual"] = manual
+
+    # 回归六项
+    extra["reg"] = "跳过"
+    if not a.no_regression:
+        print("\n[post 2/5] 回归检查（qa/rules/audit/term/table/fn）")
+        rc2, out2 = sh([PY, HERE / "regression_check.py", W / "source.pdf",
+                        work / "regions.json", final, reports], tail=3, needed=False)
+        ok = sum(1 for ln in out2.splitlines() if "PASS" in ln.upper() or "OK" in ln.upper())
+        extra["reg"] = "退出码 %d（PASS/OK 行 %d）" % (rc2, ok)
+
+    # 用量
+    print("\n[post 3/5] 用量报告（usage_report）")
+    sh([PY, HERE / "usage_report.py", work, "--out", reports / "usage_artifacts.md"],
+       tail=6, needed=False)
+    u = load_json(reports / "usage_artifacts.md.json", {}) or {}
+    m = load_json(reports / "metrics.json", {}) or {}
+    # 终稿口径以「回归时重跑的 qa/rules」为准：metrics.json 是 finish 那一刻的，
+    # 早于成品自检与可能的补丁，拿它当结论会报出已经修掉的旧 FAIL（本篇 qa 1 → 0）。
+    qa = load_json(reports / "reg_qa.json", {}) or {}
+    rr = load_json(reports / "reg_rules.json", {}) or {}
+    rf = sum(1 for x in (rr.get("findings") or []) if str(x.get("level", "")).upper() in ("FAIL", "BLOCK"))
+    rw = sum(1 for x in (rr.get("findings") or []) if str(x.get("level", "")).upper() == "WARN")
+    extra.update({
+        "blocks": m.get("blocks"), "items": m.get("translated_items"), "fixes": m.get("fixes"),
+        "qa_fail": qa.get("fail", m.get("qa_fail")), "qa_warn": qa.get("warn", m.get("qa_warn")),
+        "rule_fail": rf, "rule_warn": rw,
+        "g1": m.get("gate1_block"), "g2": m.get("gate2_block"),
+        "tin": u.get("tokens_in_est") or m.get("tokens_in_est"),
+        "tout": u.get("tokens_out_est") or m.get("tokens_out_est"),
+        "pages": m.get("pdf_pages") or u.get("pages"),
+        "model": (work / "model.txt").read_text(encoding="utf-8").strip()
+        if (work / "model.txt").is_file() else (u.get("model") or "未记录"),
+    })
+
+    # 黄金集快照
+    if a.snapshot:
+        print("\n[post 4/5] 黄金集快照（%s）" % a.snapshot)
+        name = a.snapshot_name or W.name.lower()
+        sh([PY, HERE / "snapshot_case.py", "--kind", "full", "--bilingual", final,
+            "--regions", work / "regions.json", "--name", name,
+            "--fixtures", a.snapshot, "--pdf-name", "source.pdf"], tail=4, needed=False)
+        if (Path(a.snapshot) / name / "expected.json").is_file():
+            extra["snapshot"] = "%s/%s" % (a.snapshot, name)
+    else:
+        print("\n[post 4/5] 黄金集快照：跳过（--snapshot <fixtures 目录> 可开启）")
+
+    # Zotero
+    if a.item_key:
+        print("\n[post 5/5] 挂回 Zotero（%s）" % a.item_key)
+        title = a.attach_title or ("%s_中英对照.pdf" % (a.label or W.name))
+        rc3, out3 = sh([PY, HERE / "zotero_api.py", "attach", a.item_key, out_pdf,
+                        "--title", title] + (["--replace"] if a.replace else []),
+                       tail=6, needed=False)
+        try:
+            att = (json.loads(out3) or {}).get("key") or (json.loads(out3) or {}).get("attachment_key")
+        except Exception:
+            att = None
+        extra["att"] = att or "失败"
+        note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
+        if note.is_file():
+            rc4, out4 = sh([PY, HERE / "zotero_api.py", "note", a.item_key,
+                            "--title", (a.label or W.name) + " 中英对照说明",
+                            "--text-file", note], tail=4, needed=False)
+            try:
+                extra["note"] = (json.loads(out4) or {}).get("key") or "已写"
+            except Exception:
+                extra["note"] = "失败"
+        rc5, out5 = sh([PY, HERE / "zotero_api.py", "item", a.item_key], tail=0, needed=False)
+        extra["verify"] = "OK" if (rc5 == 0 and att) else "需回读确认"
+        if rc5 == 0:
+            try:
+                it = json.loads(out5)
+                ch = it.get("children") or it.get("attachments") or []
+                extra["verify"] = "%d 个子项" % len(ch) if isinstance(ch, list) else "OK"
+            except Exception:
+                pass
+    else:
+        print("\n[post 5/5] Zotero：跳过（--item-key 可开启）")
+
+    render_route = "html" if not no_edge else "reportlab"
+    extra["elapsed_min"] = round((time.time() - t0) / 60, 1)
+    _digest(work, reports, out_pdf, render_route, extra)
+    (reports / "deliver.json").write_text(
+        json.dumps(extra, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="zoterofanyi 一键编排")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -669,6 +981,7 @@ def main():
     p.add_argument("--no-mineru", action="store_true", help="复用已有 MinerU 输出")
     p.add_argument("--force", action="store_true", help="忽略已有输出，全部重跑")
     p.add_argument("--model", default="", help="本篇实际用的 LLM 模型名（落盘到 work/model.txt，供用量自报自动读取）")
+    p.add_argument("--item-key", default="", help="Zotero 条目 key（autometa 用它取标题/期刊/DOI，最准）")
     p.add_argument("--text-source", choices=["pdf", "mineru"], default="pdf",
                    help="原文文字来源：pdf=原生文本层（默认，保留上下标）；"
                         "mineru=MinerU 行文本（PDF 文本层把单词切碎时用，见规则 81b）")
@@ -691,6 +1004,20 @@ def main():
     s = sub.add_parser("status", help="显示各阶段产物就绪情况")
     s.add_argument("--work", required=True)
     s.set_defaults(func=cmd_status)
+
+    d = sub.add_parser("deliver", help="finish + 成品自检 + 回归 + 用量 + 快照 + Zotero（一条命令收尾）")
+    d.add_argument("--work", required=True)
+    d.add_argument("--out-pdf", default="")
+    d.add_argument("--label", default="")
+    d.add_argument("--no-edge", action="store_true")
+    d.add_argument("--no-regression", action="store_true")
+    d.add_argument("--item-key", default="", help="Zotero 条目 key；给了就自动挂回并回读")
+    d.add_argument("--note-file", default="", help="备注 md（默认 reports/项目备注.md）")
+    d.add_argument("--attach-title", default="", help="附件显示名（默认 <label>_中英对照.pdf）")
+    d.add_argument("--replace", action="store_true", help="覆盖同名旧附件")
+    d.add_argument("--snapshot", default="", help="黄金集目录（如 fixtures_full）；给了就快照本篇")
+    d.add_argument("--snapshot-name", default="")
+    d.set_defaults(func=cmd_deliver)
 
     a = ap.parse_args()
     return a.func(a)

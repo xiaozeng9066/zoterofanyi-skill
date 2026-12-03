@@ -8,10 +8,10 @@
 <!-- readme-state:start -->
 | 项 | 当前值 |
 |---|---|
-| 当前版本 | `v2.28` |
-| 工程规则 | 1–**86** 条（下一条 87） |
+| 当前版本 | `v2.29` |
+| 工程规则 | 1–**91** 条（下一条 92） |
 | 黄金测试集 | **16** 个案例，16 PASS |
-| 翻译记忆 | **89** 条词级纠正 + **10** 条整句模式 |
+| 翻译记忆 | **99** 条词级纠正 + **10** 条整句模式 |
 | 公开主库 | `github.com/xiaozeng9066/zoterofanyi-skill` |
 <!-- readme-state:end -->
 
@@ -25,7 +25,7 @@
 ## 这是什么 / 不是什么
 
 **是**：一个自迭代的 workBuddy / DSH skill，包含完整流水线（抽取 → 翻译 → 校验 → 渲染 → 挂回）、
-86 条实测工程规则、16 个黄金回归案例（本机全强度另 21 案例）、翻译记忆库，以及「每篇论文都要让 skill 变强一点」的迭代协议。
+91 条实测工程规则、16 个黄金回归案例（本机全强度另 25 案例）、翻译记忆库，以及「每篇论文都要让 skill 变强一点」的迭代协议。
 **不是**：不是 pip 包，不是通用 PDF 翻译器。它假设论文有文本层、以英文撰写、需保留版面语义。
 
 ## 怎么工作（一张图）
@@ -94,23 +94,25 @@ python scripts/regression_suite.py --fixtures fixtures   # 应为 15/15 PASS
 
 ### 3. 处理第一篇
 
-把 PDF 放进 `<工作区>/zotero-translate/<条目key>/source.pdf`，然后走三个阶段：
+把 PDF 放进 `<工作区>/zotero-translate/<条目key>/source.pdf`，然后走**七步**
+（v2.29 起；一篇只允许 7 次模型动作，往返预算 ≤40 次工具调用）：
 
 ```bash
-"$PY" "$S/pipeline.py" prepare --work "$W"     # 抽取→装配→标记→Gate 1→分块→翻译指南
-#   派 N 个翻译子代理 → work/chunks/trans_NNN.json
-"$PY" "$S/pipeline.py" check   --work "$W"     # 合并→QA→规则→审校分块→必查清单
-#   派 M 个审校子代理 → work/fixes/fix_NNN.json
-"$PY" "$S/pipeline.py" finish  --work "$W" --out-pdf "$W/xxx_双语.pdf" --label "Author et al., 2026"
+"$PY" "$S/pipeline.py" prepare --work "$W" --item-key <ZoteroKey>   # 抽取→装配→版面自检→Gate 1→分块→译前指南
+#   同一条消息里并行派 N 个翻译子代理 → work/chunks/trans_NNN.json
+"$PY" "$S/pipeline.py" check   --work "$W"                            # 合并→QA→规则→审校包 review_NNN.packet.md
+#   同一条消息里并行派 M 个审校子代理 → work/fixes/fix_NNN.json
+"$PY" "$S/pipeline.py" deliver --work "$W" --label "Author et al., 2026"       --item-key <ZoteroKey> --snapshot fixtures_full                   # 应用修订→Gate 2→渲染→成品自检→回归→用量→挂 Zotero
 ```
 
 **不要跳步**：Gate 1 未 0 BLOCK 不许开译，全量二遍审校（译者 ≠ 审校者）不许抽样。
+`deliver` 末尾打印 15 行摘要，只有 `manual` 列出的条目才需要人眼看图。
 
 ## 仓库结构
 
 | 路径 | 内容 |
 |---|---|
-| `SKILL.md` | 主文档：何时用、交付约定、流水线、**86 条工程规则**、各版式特例 |
+| `SKILL.md` | 主文档：何时用、交付约定、流水线、**91 条工程规则**、各版式特例 |
 | `WORKBUDDY-ADAPTER.md` | WorkBuddy 工具映射、Bash 版流水线、git / 同步 / 公开库专章 |
 | `CHANGELOG.md` | 一行一版；**版本号 = git tag 名** |
 | `PORTABILITY.md` | 换电脑：git 同步 + `local_config.json` 本地化 |
@@ -121,7 +123,7 @@ python scripts/regression_suite.py --fixtures fixtures   # 应为 15/15 PASS
 | `MIGRATION.md` | 从 DSH 迁移到 WorkBuddy 的记录 |
 | `scripts/` | 50+ 脚本：抽取、翻译、校验、渲染、迭代、同步、脱敏；**一键编排 `pipeline.py`**、PDF 回退 `build_pdf_reportlab.py`、`zotero_api.py`（挂回，Zotero 10 Local API） |
 | `templates/` | 术语表模板、术语例外表、原文问题表、用量日志模板 |
-| `tm/` | 翻译记忆：`term_fixes`（87 条，其中 36 条可注入译前指南、51 条跨词切片仅留档）、`error_patterns`（10 条整句模式） |
+| `tm/` | 翻译记忆：`term_fixes`（99 条，其中 48 条可注入译前指南、51 条跨词切片仅留档）、`error_patterns`（10 条整句模式）、`base_glossary`（跨篇术语底） |
 | `fixtures/` | 16 个黄金案例（合成数据，可公开；含规则 83 的 `mem_inject`） |
 | `fixtures_full/` | 本机全强度真实快照，**gitignored、不入库** |
 
@@ -129,7 +131,7 @@ python scripts/regression_suite.py --fixtures fixtures   # 应为 15/15 PASS
 
 | 想做什么 | 命令 |
 |---|---|
-| 一键编排（三个阶段） | `pipeline.py prepare / check / finish` |
+| 一键编排（七步路线） | `pipeline.py prepare / check / deliver`（`finish` 仍可用，`deliver` = finish + 自检 + 回归 + 挂 Zotero） |
 | **门禁统一体检** | `gate.py`（换机 `gate.py resources` 一键查缺啥补啥） |
 | 跑全部回归 | `regression_suite.py --fixtures fixtures` |
 | 交付前门禁 | `preflight.py --stage full` |
@@ -146,7 +148,7 @@ python scripts/regression_suite.py --fixtures fixtures   # 应为 15/15 PASS
 
 1. **两道 preflight 门禁**：开译前 `--stage skeleton`、交付前 `--stage full`，都必须 0 BLOCK。
 2. **16 个黄金案例**（本机全强度 21 个）：改任何 `scripts/` 后必须全绿；有案例由 PASS 变 FAIL 不得合并。
-3. **86 条工程规则**：每条都是踩坑换来的，写在 `SKILL.md`，编号只增不改。
+3. **91 条工程规则**：每条都是踩坑换来的，写在 `SKILL.md`，编号只增不改。
 4. **翻译记忆**：`tm/term_fixes.json` 记录词级纠正（如 `suggest` 不译「表明」），
    `tm/error_patterns.json` 记录整句模式，`build_memory.py` 增量回流。
 
