@@ -745,5 +745,21 @@
   "item": "p8-9",
   "src": "DG5NQS8P",
   "inject": true
+ },
+ {
+  "wrong": "调整",
+  "right": "校正",
+  "ctx_before": "经模型",
+  "item": "p6-figure-p6_figure_2",
+  "src": "DGHNPTZ2",
+  "inject": true
+ },
+ {
+  "wrong": "作出",
+  "right": "贴上",
+  "ctx_before": "而不是自动",
+  "item": "p8-0",
+  "src": "DGHNPTZ2",
+  "inject": true
  }
 ]

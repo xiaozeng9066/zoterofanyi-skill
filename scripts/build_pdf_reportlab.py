@@ -97,7 +97,7 @@ def make_styles():
         "meta": ParagraphStyle("meta", fontName=CJK, fontSize=8.5, leading=12,
                                alignment=TA_CENTER, textColor=HexColor("#666")),
         "hr": Spacer(1, 6),
-        "src": ParagraphStyle("src", fontName="Helvetica", fontSize=7.5, leading=9,
+        "src": ParagraphStyle("src", fontName=CJK, fontSize=7.5, leading=9,
                               textColor=HexColor("#999"), spaceAfter=1),
         "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=12, leading=15,
                             spaceBefore=10, spaceAfter=4, textColor=HexColor("#111")),
@@ -199,11 +199,14 @@ def build(json_in, out_pdf, label=""):
                 story.append(Paragraph(sl, st["src"]))
 
         if kind == "title":
-            # 标题已在顶部，正文里若再次出现则作为普通标题
+            # 标题已在页首由 meta 打印；正文里重复出现同一标题会变成「标题打两遍」
             en = rich(norm(b.get("en", ""))); zh = rich(norm(b.get("zh", "")))
-            if zh:
+            mz = norm(meta.get("title_zh", "")); me = norm(meta.get("title_en", ""))
+            dup_zh = bool(mz) or (norm(b.get("zh", ""))[:24] and norm(b.get("zh", ""))[:24] in mz)
+            dup_en = bool(me) or (norm(b.get("en", ""))[:36] and norm(b.get("en", ""))[:36] in me)
+            if zh and not dup_zh:
                 story.append(Paragraph(zh, st["h_cjk"]))
-            if en and en != meta.get("title_en", ""):
+            if en and not dup_en:
                 story.append(Paragraph(en, st["h"]))
         elif kind == "heading":
             en = rich(norm(b.get("en", ""))); zh = rich(norm(b.get("zh", "")))
@@ -223,7 +226,8 @@ def build(json_in, out_pdf, label=""):
             en = rich(norm(b.get("en", ""))); zh = rich(norm(b.get("zh", "")))
             if en:
                 story.append(Paragraph(en, st["en_cjk"] if font_for(en) == CJK else st["en"]))
-            if zh:
+            # 人名/机构名这类不翻译的段落，zh 与 en 逐字相同时只印一遍，避免整行重复
+            if zh and norm(b.get("zh", "")) != norm(b.get("en", "")):
                 story.append(Paragraph(zh, st["zh"]))
         elif kind == "footnote":
             en = rich(norm(b.get("en", ""))); zh = rich(norm(b.get("zh", "")))

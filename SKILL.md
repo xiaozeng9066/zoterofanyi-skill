@@ -978,6 +978,49 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
       已反向验证：把「应注入」的条目写进 `must_reject` 会 FAIL，不是永远 PASS。
     - 禁止：为了让指南「看起来丰富」把留档条目也注入；删掉留档条目（它们是跨篇证据，只降级不删）。
 
+## 2026-12 新增：Frontiers 单栏 + 软连字符断词 + 尺子三处（v2.28，Ye 2026，9 页，实测）
+
+84. **软连字符（U+00AD）在行末表示「断词但不画连字符」，必须直接拼接**：
+    - 起因：Ye 2026（Frontiers in Public Health，9 页单栏）抽取后正文成 `tran sition`、`deter mine`、
+      `esti mates`、`perspec tive`、`mecha nisms`、`simul taneously`，全文 98 处——每处都是行末
+      软连字符被删掉后，换行被 `\s+` 压成空格。
+    - 根因：`clean()` 先 `translate` 掉 `\u00ad\u00ac`，再 `re.sub(r"\s+", " ", t)`；对「硬连字符」
+      （`conse-quence`）有 `-\s*\n\s*` 专门保连字符，对**软连字符没有对应分支**。
+    - 落地：`clean()` 开头先 `re.sub(r"[\u00ad\u00ac][ \t]*\n[ \t]*", "", text)` 直接接上，
+      再删残留软连字符。实测：本文 98 处断词归零，句意恢复。
+    - 判据：抽取后抽查 `\b[a-z]{2,6} (tion|sion|ment|ness|ity|ing|ive)\b` 这类「两段都不像词」的组合，
+      或在 PDF 里数「行尾以 U+00AD 结束」的行数（本篇 98 行），两者应能对上。
+    - 禁止：把软连字符统一替换成空格（等于把每个断词都拆成两个词）；也不要把它当硬连字符保留。
+
+85. **qa 的数字比对要认「日期前导零」，否则每条日期都报数字丢失**：
+    - 现象：`Received: 31 January 2021 / Accepted: 02 March 2021` 译作「2021 年 3 月 2 日」，
+      qa 把 `02` 当普通数字，报 `原文数字未在译文中原样出现: ['02']`，直接 FAIL 卡交付。
+    - 落地：`covered_by_equiv()` 加一条——`0\d` 形态且去零后的数字在译文里独立出现（`(?<!\d)2(?!\d)`）即放行。
+      只认两位前导零（01–09），不碰 `0.05` 这类小数。
+    - 连带：`fixtures_full/wang2021_full` 的 `qa.fail` 由 3 预期正确化为 2（该案例的第三条 FAIL 正是
+      「02 March 2021」），按迭代协议更新副本基线并在 CHANGELOG 写明理由。
+
+86. **「自动填」的探测顺序错，会把中间产物当源文件**（`usage_report.py` 页数）：
+    - 现象：`usage_report.py <work>/work` 报「原文页数 34」，实际 9 页——它按
+      `(w, w.parent, w/"work")` 逐层找 `source.pdf`，但每层又顺手 `glob("*.pdf")`，
+      于是 `work/sample_raw.pdf`（34 页的渲染中间产物）先于 `../source.pdf` 被命中。
+    - 落地：分两轮——**第一轮只找显式的 `source.pdf`（跨候选目录）**，都找不到才退到「目录里任意 PDF」。
+    - 判据：换机器/换目录结构后先看 `usage_artifacts.md` 的「原文页数」是否等于源 PDF 页数；
+      不等就是又命中了中间产物（`sample_raw.pdf`、旧版成品等）。
+    - 禁止：靠 `--pages` 手动填来绕过（规则 80 的初衷就是「能自动的不许手动」）。
+
+### 同轮附带修的三处（都属于「尺子/渲染」，不是译文错）
+
+| 位置 | 现象 | 修法 |
+|---|---|---|
+| `rules_check.py` `HEDGE_EN` | `plausib\w+` 把 **plausibility**（数据合理性，如 anthropometric plausibility）当限定语，`plausible` 才该算 | 收窄为 `plausibl[ey]`；实测本篇 2 条假 FAIL 归零 |
+| `rules_check.py` `HEDGE_ZH` | `could` 译作「是否有助于」、`could not verify` 译作「无法核实」都不在词表里，被判「未见限定词」 | 补 `是否 / 无法 / 难以`；本篇 2 条假 FAIL 归零（规则 82 同源） |
+| `build_pdf_reportlab.py` | ① 「原文 p.X」样式写死 `fontName="Helvetica"`，中文渲染成**豆腐块** `■■ p.4`；② meta 标题与正文 title 块各印一遍；③ 人名行 en/zh 逐字相同也印两遍 | ① `src` 样式改 `CJK`；② meta 有标题时跳过正文 title 块；③ `norm(zh)==norm(en)` 时只印一次 |
+
+> 本篇结论：Edge/Chromium 在本机 `--headless=new` 下**静默退出、不产 PDF**（连最小 HTML 也复现，
+> 与沙箱无关），因此本机实际一直走 `reportlab` 回退路线。渲染类 bug 因此必须按规则 70
+> 「读到成品字形坐标/截图」验证，光看回归计数会漏（本轮 `■■ p.4` 就是这样发现的）。
+
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）
 
 | 项 | 金额 | 占比 |

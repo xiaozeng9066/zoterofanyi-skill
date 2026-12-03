@@ -50,8 +50,12 @@ def _pdf_pages(workdir) -> int | None:
     找不到 PDF 或读不了就返回 None，交给上层按「未记录」处理，不报错。"""
     cands = []
     w = Path(workdir)
-    for base in (w, w.parent, w / "work"):
+    bases = (w, w.parent, w / "work")
+    # 第一轮只找明确的 source.pdf；第二轮才退到「目录里任意 PDF」。
+    # 否则中间产物（work/sample_raw.pdf 等成品/半成品）会先被命中，把 9 页原文报成 34 页（规则 86）。
+    for base in bases:
         cands.append(base / "source.pdf")
+    for base in bases:
         if base.is_dir():
             cands += sorted(base.glob("*.pdf"))
     seen = set()

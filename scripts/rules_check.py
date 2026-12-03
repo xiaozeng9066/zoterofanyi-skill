@@ -34,9 +34,9 @@ CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然
 
 # ---- R1.4 限定词 / 否定 / 比较 ----
 HEDGE_EN = re.compile(r"\b(may|might|could|suggest(s|ed)?|appear(s|ed)?|likely|possibly"
-                      r"|potentially|tend(s|ed)? to|seem(s|ed)?|plausib\w+|prima facie)\b", re.I)
+                      r"|potentially|tend(s|ed)? to|seem(s|ed)?|plausibl[ey]|prima facie)\b", re.I)
 HEDGE_ZH = ["不应", "不宜", "不可", "可能", "或许", "也许", "似乎", "提示", "倾向于", "有望", "未必", "表面上", "大致", "能否",
-            "通常", "常常", "一般", "典型", "往往", "大体", "多半", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许"]
+            "通常", "常常", "一般", "典型", "往往", "大体", "多半", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
 # 这些不是否定：whether or not / Yes or No / yes-no
 NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no", re.I)
 # 行末断字（Nor-wegian / not-withstanding 之类）里的 "Nor" / "not" 不是否定词：

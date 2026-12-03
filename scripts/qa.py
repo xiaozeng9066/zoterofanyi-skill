@@ -104,6 +104,11 @@ def mag_values(text):
 def covered_by_equiv(num, en, zh):
     """判定一个"丢失"的数字是否其实用另一种中文写法出现了。"""
     tok = str(num)
+    # 0) 日期前导零：01 August 2026 ↔ 2026 年 8 月 1 日（规则 85）
+    #    qa 把 "01"/"05" 当普通数字比对，中文日期不写前导零，逐字比对必然失败。
+    #    只对「01–09」这种两位前导零的整数放行，且去零后的数字必须真的出现在译文里。
+    if re.fullmatch(r"0\d", tok) and re.search(r"(?<!\d)" + tok.lstrip("0") + r"(?!\d)", zh):
+        return True
     # 1) 数量级写法：1.5 billion ↔ 15亿
     try:
         val = float(tok)

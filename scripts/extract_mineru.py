@@ -88,7 +88,10 @@ def detect_rotated_table(page, rect):
 SOFT = "\u00ad\u00ac"   # 软连字符等：本类 PDF 的文本层会用它们表示断词
 
 def clean(text):
-    t = text.translate({ord(c): None for c in SOFT})
+    # 规则 84：软连字符出现在行末 = 该行是「断词但排版不画连字符」（Frontiers 等）。
+    # 必须直接接上，不能先删字符再让 \s+ 把换行变成空格，否则 "tran\xad\nsition" → "tran sition"。
+    t = re.sub(r"[\u00ad\u00ac][ \t]*\n[ \t]*", "", text)
+    t = t.translate({ord(c): None for c in SOFT})
     t = re.sub(r"-\s*\n\s*", "-", t)   # 保留连字符：删掉会破坏复合词，并与上标脚注号粘连成错数
     t = re.sub(r"\s+", " ", t).strip()
     return normalize_math(t)

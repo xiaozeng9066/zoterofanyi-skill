@@ -8,6 +8,32 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.28 — 2026-12-03 · Ye 2026（Frontiers 单栏，9 页）：软连字符断词 + 日期前导零 + 页数探测（规则 84 / 85 / 86）
+
+- 篇目：Ye J, Ye Y, Zhong R. *Monitoring undernutrition and excess weight through routine school health
+  examinations in Jiande, China: a 3-year repeated cross-sectional study*. Front Public Health 2026;14:1955733
+  （Zotero `DGHNPTZ2`，原文 9 页 / 27 条参考文献 / 2 表 3 图）。
+- **准确**：5 个翻译分块 87 条 → 5 个独立审校子代理全量覆盖 85 条；应用修订 **17 条**（patch 16 + 整段 1，
+  27 处编辑），拒绝 0，**high 0 / medium 17**。终检 qa **FAIL 0** / WARN 15、rules **FAIL 0** / WARN 6，
+  `regression_check.py` 6 项全 OK。
+- **少错**：Gate 1 / Gate 2 均 **0 BLOCK / 0 WARN**。修掉 3 处尺子（`plausibility` 当限定语、
+  `是否/无法` 未入 HEDGE_ZH、日期前导零 `02`→「3 月 2 日」报数字丢失）与 1 处探测顺序 bug（页数 34→9）。
+  抽取层修掉 98 处软连字符断词（`tran sition` 类），并把「首页刊头 8 块 + 标题误判 + 作者上标拍平 +
+  表 1 单元格误判脚注 + 图 1 题注丢标签/裁图缺 1.7pt」全部在翻译前修好（`fix_layout.py`，0 token）。
+- **速度**：prepare 1m51s（首轮含 MinerU）→ 带修补重跑 6s；finish 6s；翻译 2.2min；审校 4.9min。
+  墙钟约 **25 分钟**（含两次 renderlab 重渲染与目视检查）。
+- **成本**：产物估算 ≈ **30.0k 输入 / 9.8k 输出 tokens**（翻译 30.0k/8.8k + 审校 17.1k/0.9k），
+  模型 `DeepSeek-V4.1-Flash`；**实际费用未记录**（无账单口径，不以估算冒充）。
+- **黄金集**：公开合成 `fixtures/` **16/16 PASS**；本机全强度 `fixtures_full/` **21/21 PASS**
+  （新增 `dghnptz2_full` / `dghnptz2_extract`，后者用 `--must-not-contain "tran sition"` 专门守规则 84）。
+  `wang2021_full` 的 `qa.fail` 预期正确化 3→2（规则 85 的日期前导零），已在副本 `expected.json` 更新。
+- **翻译记忆**：回流后 89 条词级纠正（跨词切片照规则 83 留档不注入）+ 10 条整句模式。
+- **学到的东西**：① 换一种出版社版式就换一类「隐形字符」——软连字符、零宽、私用区符号，
+  都要在 `clean()` 里有显式分支，不能指望 `\s+` 兜底；② 「自动探测」一旦允许「任意 PDF」兜底，
+  就一定会命中中间产物，候选顺序要分级（精确名优先）；③ Edge 在本机已经彻底不产 PDF，
+  reportlab 不再是「回退」而是**唯一路线**，它的渲染 bug 必须按规则 70 逐张看成品，
+  本轮就靠看截图抓到了「原文 p.X」的豆腐块。
+
 ## v2.27 — 2026-11-15 · Yang 2024（Biometrics，9 页）：原文文本层不可信 + 校验器尺子也会错 + 记忆回流分层（规则 81 / 82 / 83）
 
 **篇目**
