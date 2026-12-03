@@ -104,6 +104,17 @@ def mag_values(text):
 def covered_by_equiv(num, en, zh):
     """判定一个"丢失"的数字是否其实用另一种中文写法出现了。"""
     tok = str(num)
+    # 0c) 欧式小数：原文写 P < 0,01，中文写 P < 0.01（本篇实测）。
+    #     不能在 en 上做全局「逗号→小数点」替换：引用编号 [11,12] 会被改成 [11.12]，
+    #     于是 11 和 12 双双「丢失」。只在这个数字紧跟「逗号+两位数字」且译文中
+    #     存在对应的点号写法时放行。
+    m_cd = re.search(r"(?<!\d)" + re.escape(tok) + r",(\d{2})(?!\d)", en)
+    if m_cd and (tok + "." + m_cd.group(1)) in zh:
+        return True
+    # 0a) 年代 → 世纪：the early 1900s ↔ 20 世纪初（本篇实测被误判为「数字 1900 丢失」）
+    m_dec = re.fullmatch(r"(1[89]|20)\d0s?", tok.strip())
+    if m_dec and "世纪" in zh:
+        return True
     # 0) 日期前导零：01 August 2026 ↔ 2026 年 8 月 1 日（规则 85）
     #    qa 把 "01"/"05" 当普通数字比对，中文日期不写前导零，逐字比对必然失败。
     #    只对「01–09」这种两位前导零的整数放行，且去零后的数字必须真的出现在译文里。

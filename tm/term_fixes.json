@@ -841,5 +841,85 @@
   "item": "p7-2",
   "src": "WSDET48Q",
   "inject": true
+ },
+ {
+  "wrong": "决定",
+  "right": "来解释",
+  "ctx_before": "差异主要由学生群体的构成",
+  "item": "p1-7",
+  "src": "5VGKZT22",
+  "inject": true
+ },
+ {
+  "wrong": "人员",
+  "right": "教职工",
+  "ctx_before": "约 10% 的受调查学校",
+  "item": "p2-16",
+  "src": "5VGKZT22",
+  "inject": true
+ },
+ {
+  "wrong": "住户",
+  "right": "家庭",
+  "ctx_before": "学校",
+  "item": "p3-2",
+  "src": "5VGKZT22",
+  "inject": true
+ },
+ {
+  "wrong": "显著性",
+  "right": "统计学意义",
+  "ctx_before": "与 BMI 均呈负向但无",
+  "item": "p4-11",
+  "src": "5VGKZT22",
+  "inject": true
+ },
+ {
+  "wrong": "评分",
+  "right": "测量",
+  "ctx_before": "其",
+  "item": "p7-4",
+  "src": "4IB2YMD8",
+  "inject": true
+ },
+ {
+  "wrong": "评定",
+  "right": "测量",
+  "ctx_before": "表现出良好的",
+  "item": "p12-1",
+  "src": "4IB2YMD8",
+  "inject": true
+ },
+ {
+  "wrong": "个别",
+  "right": "单颗",
+  "ctx_before": "准确勾画",
+  "item": "p1-2",
+  "src": "HEWNNG6D",
+  "inject": true
+ },
+ {
+  "wrong": "口腔",
+  "right": "牙科",
+  "ctx_before": " 扫描均采集自 12 家",
+  "item": "p4-figure-p4_figure_1",
+  "src": "HEWNNG6D",
+  "inject": true
+ },
+ {
+  "wrong": "用于真值",
+  "right": "金标准",
+  "ctx_before": "并非",
+  "item": "p7-fn5",
+  "src": "HEWNNG6D",
+  "inject": true
+ },
+ {
+  "wrong": "牙科",
+  "right": "口腔医学",
+  "ctx_before": "在数字化",
+  "item": "p5-0",
+  "src": "HEWNNG6D",
+  "inject": true
  }
 ]

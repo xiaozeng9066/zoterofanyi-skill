@@ -48,6 +48,7 @@ NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no", re.I)
 NEG_EN = re.compile(r"\b(not|no(?!\.)|never|none|neither|nor|without|fail(s|ed)? to|cannot"
                     r"|isn't|aren't|doesn't|don't|didn't|is not|are not)\b(?!-[a-z])", re.I)
 NEG_ZH = ["不", "无", "未", "没有", "并非", "缺乏", "无法", "不能", "未发现", "没有证据", "排除", "除外", "剔除",
+          "而非", "而不是", "没有任何",
           "以免", "避免", "不致", "不曾", "尚未", "免于", "无须", "不必", "拒绝", "否"]
 COMP_EN = re.compile(r"\b(more|less|higher|lower|greater|smaller|stronger|weaker|larger|fewer"
                      r"|better|worse)\b\s+\w*\s*\bthan\b", re.I)

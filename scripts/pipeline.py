@@ -526,6 +526,30 @@ def write_packets(work, meta_path, qa_p, rules_p):
     return made
 
 
+def _uncached_tasks(skel_fn, cache_path):
+    """返回骨架里「缓存也覆盖不到」的任务 id 列表（空列表＝全部已缓存）。
+
+    与 translate.py 的 emit 用同一套 key_of / tasks_of，避免两处口径漂移。
+    """
+    sys.path.insert(0, str(HERE))
+    from translate import key_of, tasks_of          # noqa: WPS433
+    doc = json.loads(Path(skel_fn).read_text(encoding="utf-8"))
+    gv = (doc.get("meta", {}) or {}).get("glossary_version") or doc.get("glossary_version") or "v0"
+    cache = {}
+    cp = Path(cache_path)
+    if cp.is_file():
+        for line in cp.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                cache[rec["key"]] = rec["zh"]
+    out = []
+    for it in doc.get("blocks", []):
+        for task_id, _dst, text in tasks_of(it):
+            if text.strip() and key_of(text, gv) not in cache:
+                out.append(task_id)
+    return out
+
+
 def cmd_check(a):
     W = Path(a.work).resolve()
     work, reports = W / "work", W / "reports"
@@ -536,7 +560,14 @@ def cmd_check(a):
     trans = sorted(chunks.glob("trans_*.json"))
     need = sorted(chunks.glob("chunk_*.json"))
     if not need:
-        raise SystemExit("没有分块文件，先跑 prepare")
+        # 全部条目命中缓存时 emit 会「待译 0 条 → 0 块」，这是**正常终态**（例如重跑一篇
+        # 已经翻过的论文，或上一轮 cache.jsonl 已覆盖全文）。过去这里直接报「先跑 prepare」，
+        # 逼人重译一遍，纯属浪费。只要缓存能覆盖全部待译文本，就跳过分块直接合并。
+        unc = _uncached_tasks(skel_fn, work / "cache.jsonl")
+        if unc:
+            raise SystemExit("没有分块文件，且缓存只覆盖部分条目（缺 %d 条，例如 %s）；"
+                             "先跑 prepare 重新分块。" % (len(unc), ", ".join(unc[:5])))
+        print("[i] 全部条目命中缓存（cache.jsonl），无需新译文，直接合并。")
     if len(trans) < len(need):
         missing = [c.stem.replace("chunk_", "") for c in need
                    if not (chunks / ("trans_" + c.stem.replace("chunk_", "") + ".json")).is_file()]
@@ -806,6 +837,45 @@ def edge_capable(force_probe=False):
     return ok
 
 
+def write_project_note(path, work, out_pdf, a, extra):
+    """生成 `reports/项目备注.md`（挂到 Zotero 条目的笔记）。
+
+    只写机器**已经确定**的事实，写不清的地方明确写「待人工核对」，不粉饰。
+    """
+    import datetime
+    pdf = Path(out_pdf) if out_pdf else None
+    size = ("%.2f MB" % (pdf.stat().st_size / 1048576)) if pdf and pdf.is_file() else "?"
+    lines = [
+        "# %s 中英对照说明" % (a.label or Path(work).name),
+        "",
+        "- 条目 / 工作区：`%s` ｜ `%s`" % (a.item_key or "-", Path(work).name),
+        "- 成品：`%s`（%s 页 / %s）" % (pdf.name if pdf else "-", extra.get("pages", "?"), size),
+        "- 生成日期：%s" % datetime.date.today().isoformat(),
+        "- 门禁：Gate 1 %s BLOCK ／ Gate 2 %s BLOCK；成品自检 BLOCK %s / WARN %s"
+        % (extra.get("g1", "?"), extra.get("g2", "?"), extra.get("pf_block", "?"),
+           extra.get("pf_warn", "?")),
+        "- 机检：qa FAIL %s / WARN %s ｜ rules FAIL %s / WARN %s ｜ 回归 %s"
+        % (extra.get("qa_fail", "?"), extra.get("qa_warn", "?"),
+           extra.get("rule_fail", "?"), extra.get("rule_warn", "?"), extra.get("reg", "?")),
+        "- 规模：%s 块 / %s 条译文 / %s 条审校修订（独立审校子代理全量覆盖，非抽样）"
+        % (extra.get("blocks", "?"), extra.get("items", "?"), extra.get("fixes", "?")),
+        "",
+        "**已知事项**",
+        "",
+    ]
+    manual = extra.get("manual") or []
+    if manual:
+        lines += ["- %s" % m for m in manual]
+    else:
+        lines.append("- 无脚本可判的遗留项")
+    lines += [
+        "- 表内文字不译（保留原图裁切）；公式原图保真不重排；参考文献不译。",
+        "- 未做句级人工校对：机检覆盖数字/术语/引用/上标/版面，语义通顺性仍需人读。",
+    ]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _digest(work, reports, out_pdf, render_route, extra):
     """把一整轮的关键数字压成一块 15 行内的摘要——主会话只读这一块。"""
     def cj(p, k, d=0):
@@ -927,7 +997,24 @@ def cmd_deliver(a):
 
     # Zotero
     if a.item_key:
-        print("\n[post 5/5] 挂回 Zotero（%s）" % a.item_key)
+        sys.path.insert(0, str(HERE))
+        import zotero_api as zac                      # noqa: WPS433
+        lib = zac._lib_prefix(a.item_key)
+        if lib != "users/0":
+            # 群组文库（libraryID>1）的条目：Local API 对群组库**只读**，写请求会挂住
+            # 到超时（2026-12-03 实测：POST groups/<gid>/items 20s 无响应）。这里直接
+            # 降级为「本地交付 + 手工挂回」并说清楚怎么做，不假装成功也不白等。
+            print("\n[post 5/5] 挂回 Zotero：条目在群组文库（%s），Local API 只读 → 跳过自动挂回" % lib)
+            print("  手工挂回：把下面这份 PDF 拖到 Zotero 该条目下即可")
+            print("  %s" % out_pdf)
+            extra["att"] = "需手工（群组库只读）"
+            note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
+            if not note.is_file():
+                write_project_note(note, W, out_pdf, a, extra)
+            print("  说明笔记已生成（内容同上，可一并拖入或复制）：%s" % note)
+            extra["note"] = "本地"
+        else:
+            print("\n[post 5/5] 挂回 Zotero（%s）" % a.item_key)
         title = a.attach_title or ("%s_中英对照.pdf" % (a.label or W.name))
         rc3, out3 = sh([PY, HERE / "zotero_api.py", "attach", a.item_key, out_pdf,
                         "--title", title] + (["--replace"] if a.replace else []),
@@ -938,6 +1025,10 @@ def cmd_deliver(a):
             att = None
         extra["att"] = att or "失败"
         note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
+        if not note.is_file():
+            # 每篇都自动写一份项目备注（用户习惯在 Zotero 里看这条笔记）。内容是脚本
+            # 已经算出来的全部结论，不该再让模型照着报告手抄一遍（v2.30 / 规则 94）。
+            write_project_note(note, W, out_pdf, a, extra)
         if note.is_file():
             rc4, out4 = sh([PY, HERE / "zotero_api.py", "note", a.item_key,
                             "--title", (a.label or W.name) + " 中英对照说明",

@@ -30,6 +30,15 @@ CAP_SENT_RE = re.compile(r"^(Fig\.?|Figure|Table|Tab\.)\s*\d+[A-Za-z]?\s*[:.]?\s
                          r"(shows?|presents?|summari[sz]|lists?|display|compares?|gives?"
                          r"|reports?|provides?|illustrates?)", re.I)
 JUNK_RE = re.compile(r"^[a-z]{1,2}(\s+[a-z]{1,2}){0,3}$")
+# 出版社家具：正文里出现即判定为侧栏/推广条，整块丢弃（不翻译、不进 PDF）。
+FURNITURE = (
+    "Ready to submit your research",
+    "Choose BMC and benefit from",
+    "This article is protected by copyright",
+    "Downloaded from http",
+    "For personal use only",
+    "Terms and conditions apply",
+)
 
 
 def norm(s):
@@ -68,6 +77,19 @@ def main():
                 if nv != v:
                     b[k] = nv
                     report["auto"].append({"fix": "char-hygiene", "id": b.get("id"), "field": k})
+
+    # ── auto 1b：出版社家具（侧栏「Ready to submit your research」被印两遍那种）
+    # 判据是**固定短语**而非「重复两次」：不同出版社的家具句是有限的，而「重复」在正常
+    # 正文里也会出现（同一句结论出现在摘要与结论），用启发式去重会误删真内容。
+    keep = []
+    for b in blocks:
+        e = b.get("en") or ""
+        if any(h.lower() in e.lower() for h in FURNITURE):
+            report["auto"].append({"fix": "publisher-furniture", "id": b.get("id"),
+                                   "hint": next(h for h in FURNITURE if h.lower() in e.lower())})
+            continue
+        keep.append(b)
+    blocks = keep
 
     # ── auto 2：标题重复（正文段与 title 块同文）
     titles = {norm(b.get("en")) for b in blocks if b.get("kind") == "title" and b.get("en")}

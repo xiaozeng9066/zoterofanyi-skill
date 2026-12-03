@@ -44,6 +44,22 @@ GLUED = re.compile(r"[a-z]{2,}[A-Z][a-z]{2,}")
 SUP_SEQ = re.compile(r"(?:\^\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\})+")
 
 
+REF_ENTRY = re.compile(r"(?:^|\s)(\d{1,3})\.\s+[A-Z][A-Za-z\u2019'\-]+")
+
+
+def _looks_like_refs(text):
+    """参考文献块的**内容**判据（kind 常被标成 para）。
+
+    判据：≥2 条「序号. 作者姓」式条目，且含 ≥3 个 19xx/20xx 年份。
+    参考文献按规定不译，块内 en 的黏连属原文问题，不该按译文错误拦交付。
+    """
+    if len(text) < 200:
+        return False
+    if len(REF_ENTRY.findall(text)) < 2:
+        return False
+    return len(re.findall(r"\b(?:19|20)\d{2}\b", text)) >= 3
+
+
 def sup_tokens(text):
     """把连续的 ^{…} 碎片按顺序拼成一个上标 token。
     本类 PDF 会把 Θ^{(ν)} 拆成 ^{}^{(}^{ν}^{)}，直接按单碎片比对会全部误报。"""
@@ -145,6 +161,11 @@ def main():
         zh_m = Counter(sup_tokens(zh))
         for k, n in en_m.items():
             if zh_m.get(k, 0) < n:
+                # 英文序数上标 5^{th} grade ↔ 中文「五年级」：中文序数不用 th，
+                # 只在译文里出现「…年级 / 第…」时放行，避免把正确译法判成漏译（规则 93）。
+                if k.strip() in ("th", "st", "nd", "rd") and re.search(
+                        r"\d+\s*年级|年级|第\s*[一二三四五六七八九十百\d]+", zh):
+                    continue
                 add("确认的译文错误", "FAIL", b["id"], f"原文上标 ^{k} 在译文中缺失或减少",
                     f"EN={dict(en_m)} ZH={dict(zh_m)}")
         # 挂接位置：标记紧跟在汉字或字母之后（未被标点隔开）→ 可疑
@@ -205,6 +226,12 @@ def main():
         if ne and not nz:
             add("排版错误", "WARN", hid, "中文标题缺章节编号", f"EN={en[:40]} ZH={zh[:40]}")
     for b in blocks:
+        # 参考文献块的 en 是整段拼接的引文，原文 PDF 的文本层本来就会在不该断词的地方
+        # 把单词切开（本篇实测 "M|obileFusion" → "obileFusion"）。参考文献按规定不译，
+        # 这种黏连不进入译文，属**原文问题**，降为 WARN 并留证据，不阻断交付（规则 92）。
+        refs_block = (b.get("kind") in ("refs", "reference", "references")
+                      or b.get("role") in ("refs", "reference")
+                      or _looks_like_refs(b.get("en") or ""))
         for f in ("en", "zh"):
             v = b.get(f) or ""
             for m in GLUED.finditer(v):
@@ -212,7 +239,10 @@ def main():
                 if tok in GLUED_ALLOW or any(tok.endswith(a) and len(tok) <= len(a) + 6
                                              for a in GLUED_ALLOW):
                     continue
-                add("排版错误", "FAIL", b["id"], f"{f} 字段出现无空格黏连「{m.group(0)}」（token={tok}）",
+                lvl = "WARN" if (refs_block and f == "en") else "FAIL"
+                add("排版错误", lvl, b["id"],
+                    f"{f} 字段出现无空格黏连「{m.group(0)}」（token={tok}）"
+                    + ("；参考文献块不译，属原文问题" if lvl == "WARN" else ""),
                     v[max(0, m.start() - 30):m.end() + 20])
 
     # 表/图引用编号覆盖

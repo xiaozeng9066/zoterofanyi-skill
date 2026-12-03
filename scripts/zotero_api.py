@@ -242,10 +242,42 @@ def search_items(query, limit=20):
         con.close()
 
 
+_LIB_MEMO = {}
+
+
+def _lib_prefix(item_key):
+    """条目所在库的 Local API 前缀：`users/0`（我的文库）或 `groups/<gid>`（群组文库）。
+
+    为什么需要（2026-12-03 实测）：三篇验证里有两篇的条目在 libraryID=5 的**群组文库**，
+    Local API 对群组条目只认 `/groups/<gid>/items/<key>`，一律用 `users/0` 会返回 404——
+    表现是「条目元信息取不到、附件挂不上去」，而条目本身在 sqlite 里完全正常。
+    群组映射从 groups 表读（libraryID → groupID）；读库失败时退回 users/0，不阻断主流程。
+    """
+    if item_key in _LIB_MEMO:
+        return _LIB_MEMO[item_key]
+    prefix = "users/0"
+    try:
+        con = _ro()
+        try:
+            r = con.execute(
+                "SELECT i.libraryID AS lib, g.groupID AS gid FROM items i "
+                "LEFT JOIN groups g ON g.libraryID = i.libraryID WHERE i.key=?",
+                (item_key,)).fetchone()
+        finally:
+            con.close()
+        if r and r["gid"]:
+            prefix = "groups/%s" % r["gid"]
+    except Exception:
+        pass
+    _LIB_MEMO[item_key] = prefix
+    return prefix
+
+
 def _get_item_local(key):
     """通过 Local API 取条目（含附件/笔记清单）。"""
-    it = _local_get("users/0/items/%s?format=json" % key)
-    children = _local_get("users/0/items/%s/children?format=json" % key)
+    lib = _lib_prefix(key)
+    it = _local_get("%s/items/%s?format=json" % (lib, key))
+    children = _local_get("%s/items/%s/children?format=json" % (lib, key))
     return it, children
 
 
@@ -372,7 +404,7 @@ def _attach_via_local_api(item_key, file_path, filename, title, replace):
     attach_key = target_key
     if not target_key:
         # 新建 attachment item
-        status, hdrs, raw = _local_write("POST", "users/0/items", sid, key,
+        status, hdrs, raw = _local_write("POST", "%s/items" % _lib_prefix(item_key), sid, key,
                                          body=[{"itemType": "attachment",
                                                 "parentItem": item_key,
                                                 "linkMode": "imported_file",
@@ -397,12 +429,12 @@ def _attach_via_local_api(item_key, file_path, filename, title, replace):
     hdr1 = {"Zotero-Server-ID": sid, "Zotero-API-Key": key,
             "If-Match" if replacing else "If-None-Match": old_md5 if replacing else "*",
             "Content-Type": "application/x-www-form-urlencoded"}
-    status, hdrs, raw = _http("POST", "users/0/items/%s/file" % attach_key,
+    status, hdrs, raw = _http("POST", "%s/items/%s/file" % (_lib_prefix(item_key), attach_key),
                               body=form1, headers=hdr1)
     if status == 401:
         key, _ = _authorize_once(sid)
         hdr1["Zotero-API-Key"] = key
-        status, hdrs, raw = _http("POST", "users/0/items/%s/file" % attach_key,
+        status, hdrs, raw = _http("POST", "%s/items/%s/file" % (_lib_prefix(item_key), attach_key),
                                   body=form1, headers=hdr1)
     if status != 200:
         raise ZoteroError("阶段①授权上传失败 HTTP %d：%s" % (status, raw[:300]))
@@ -430,7 +462,7 @@ def _attach_via_local_api(item_key, file_path, filename, title, replace):
     hdr3 = {"Zotero-Server-ID": sid, "Zotero-API-Key": key,
             "If-Match" if replacing else "If-None-Match": old_md5 if replacing else "*",
             "Content-Type": "application/x-www-form-urlencoded"}
-    status, hdrs, raw = _http("POST", "users/0/items/%s/file" % attach_key,
+    status, hdrs, raw = _http("POST", "%s/items/%s/file" % (_lib_prefix(item_key), attach_key),
                               body=form3, headers=hdr3)
     if status not in (200, 204):
         raise ZoteroError("阶段③登记失败 HTTP %d：%s" % (status, raw[:300]))
@@ -502,7 +534,7 @@ def create_note(item_key, title, text):
             md = "# %s\n\n%s" % (title, md)
         note_html = _wrap_note(_md_to_html(md))
         body = [{"itemType": "note", "parentItem": item_key, "note": note_html}]
-        status, hdrs, raw = _local_write("POST", "users/0/items", sid, key, body=body)
+        status, hdrs, raw = _local_write("POST", "%s/items" % _lib_prefix(item_key), sid, key, body=body)
         if status not in (200, 204):
             raise ZoteroError("建笔记失败 HTTP %d：%s" % (status, raw[:300]))
         try:

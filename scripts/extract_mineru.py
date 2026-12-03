@@ -15,6 +15,7 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 import pymupdf
@@ -52,6 +53,49 @@ def find_caption(page, rect, text_source="pdf", hyphen_keep=frozenset()):
                 return clean(text), pymupdf.Rect(rect.x0, rect.y0, rect.x1, lb.y0 - 2)
             return clean(text), rect
     return "", rect
+
+
+def rotate_png(path, deg):
+    """把 PNG 旋正（逆时针为正，与 PIL.rotate 语义一致）。
+
+    为什么不用 Pillow：本机 venv 里默认没有 Pillow（2026-12-03 实测，pip 装不上时
+    `import PIL` 直接 ModuleNotFoundError），而这个功能只用于少数横放表，
+    不值得为它引入一个 7MB 的二进制依赖。这里优先用 Pillow（快），没有就用
+    PyMuPDF 的像素缓冲自己转 —— 90/180/270 都是整像素搬移，不需要插值。
+    """
+    deg = int(deg) % 360
+    if deg not in (90, 180, 270):
+        return
+    try:
+        from PIL import Image as PILImage
+    except Exception:
+        PILImage = None
+    if PILImage is not None:
+        im = PILImage.open(path)
+        im.rotate(deg, expand=True).save(path)
+        return
+
+    src = pymupdf.Pixmap(str(path))
+    if src.alpha:
+        src = pymupdf.Pixmap(src, 0)          # 去 alpha
+    if src.n != 3:
+        src = pymupdf.Pixmap(pymupdf.csRGB, src)
+    w, h, n, stride = src.width, src.height, src.n, src.stride
+    data = bytes(src.samples)
+    rows = [data[y * stride:y * stride + w * n] for y in range(h)]
+    if deg == 90:                              # 逆时针：dst 行 = 源列（自右向左）
+        out = [b"".join(rows[xd][(w - 1 - yd) * n:(w - yd) * n] for xd in range(h))
+               for yd in range(w)]
+        ow, oh = h, w
+    elif deg == 180:
+        out = [b"".join(rows[h - 1 - y][(w - 1 - xd) * n:(w - xd) * n] for xd in range(w))
+               for y in range(h)]
+        ow, oh = w, h
+    else:                                      # 270 = 顺时针 90：dst 行 = 源列（自下而上）
+        out = [b"".join(rows[h - 1 - xd][yd * n:(yd + 1) * n] for xd in range(h))
+               for yd in range(w)]
+        ow, oh = h, w
+    pymupdf.Pixmap(pymupdf.csRGB, ow, oh, b"".join(out), False).save(str(path))
 
 
 def detect_rotated_table(page, rect):
@@ -417,10 +461,7 @@ def main():
                     rot = detect_rotated_table(page, crop_rect)
                     if rot:
                         try:
-                            from PIL import Image as PILImage
-                            im = PILImage.open(path)
-                            im = im.rotate(rot, expand=True)
-                            im.save(path)
+                            rotate_png(path, rot)
                         except Exception as e:
                             print(f"    [WARN] 横放表 {name} 旋转失败: {e}", file=sys.stderr)
                 entry = {"kind": kind, "file": path.name, "seq": seq,
