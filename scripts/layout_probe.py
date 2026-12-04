@@ -91,6 +91,43 @@ def main():
         keep.append(b)
     blocks = keep
 
+    # ── auto 1b：作者/机构行（"Zachary S. Collins, PhD; Johannes B. Reitsma, MD, PhD; …"）
+    # 这类行常被文本层从名字中间切断（实测 "ary S. Collins"），既不该译，也不该按
+    # 「段首残片」拦交付。学位标记 ≥2 且分号/逗号成串才认，避免把正文里的 MD 误判。
+    DEGREE = re.compile(r"\b(?:MD|PhD|MSc|MPH|DSc|MBBS|RN|BSc|MPhil|PhDc)\b")
+    # 注意：此处 kept 尚未构建（auto 2 才建），必须遍历 blocks
+    for b in blocks:
+        if b.get("kind") != "para":
+            continue
+        e = norm(b.get("en"))
+        if not e or len(e) > 500:
+            continue
+        if len(DEGREE.findall(e)) >= 2 and (e.count(";") >= 2 or e.count(",") >= 4):
+            b["kind"] = "meta"
+            b["no_translate"] = True
+            report["auto"].append({"fix": "author-meta", "id": b.get("id"), "text": e[:60]})
+
+    # ── auto 1c：表格数据行（"117 954 12.26 (10.26-14.42) <.001 NA East Timor"）
+    # 这类块是表格被切成的行，按规定**不译**（保留英文）。以前它们被当 footnote 要求有译文，
+    # 译者只能照抄英文，结果既污染翻译记忆（en→en 进 cache），又让 qa 报"数字丢失"。
+    # 判据：数字 ≥4 个、数字字符占比 ≥12%、虚词 ≤1（几乎不是句子）。正文结果段虚词多，不会误伤。
+    FUNC = re.compile(r"\b(?:the|of|and|in|with|was|were|is|are|to|for|from|that|this|we|a|an)\b", re.I)
+    for b in blocks:
+        if b.get("kind") not in ("footnote", "para") or b.get("no_translate"):
+            continue
+        e = norm(b.get("en"))
+        if not e or len(e) > 260:
+            continue
+        nums = re.findall(r"-?\d+(?:[.,]\d+)?", e)
+        if len(nums) < 4:
+            continue
+        if sum(len(x) for x in nums) / max(1, len(e)) < 0.12:
+            continue
+        if len(FUNC.findall(e)) > 1:
+            continue
+        b["no_translate"] = True
+        report["auto"].append({"fix": "data-row(no_translate)", "id": b.get("id"), "text": e[:50]})
+
     # ── auto 2：标题重复（正文段与 title 块同文）
     titles = {norm(b.get("en")) for b in blocks if b.get("kind") == "title" and b.get("en")}
     drop = set()
@@ -170,28 +207,42 @@ def main():
     # ── auto 7：相邻的跨页续句（前段无终止标点 + 后段小写起首）直接合并
     # 这里做的是 assemble 漏掉的残余（中间隔着图表块、或分页判定失败）。两块在列表里相邻，
     # 合并后保持在原位置；zh 若已存在按 CJK 规则拼接（骨架阶段通常为空）。
+    # 续句与被插图/表格打断是常态：**向后跨过非 para 块**再判，最多跨 4 块。
+    # 只跨图表/图注，不跨 heading（小节标题之后的小写起首是另一个错误形态）。
     merged = []
     i = 0
     while i < len(kept) - 1:
-        b, nb = kept[i], kept[i + 1]
-        if (b.get("kind") == "para" and nb.get("kind") == "para"
-                and b.get("en") and nb.get("en")):
-            e, ne = b["en"].rstrip(), nb["en"].lstrip()
-            pg, npg = (b.get("pages") or [0])[0], (nb.get("pages") or [0])[0]
-            if (not TERM_MIN.search(e) and ne[:1].islower() and abs(npg - pg) <= 1
-                    and b.get("id")):
-                joiner = "" if e.endswith("-") else " "
-                b["en"] = e + joiner + ne
-                if b.get("zh") and nb.get("zh"):
-                    zj = "" if b["zh"].rstrip().endswith("，") else ""
-                    b["zh"] = b["zh"].rstrip() + zj + nb["zh"].lstrip()
-                b["pages"] = sorted(set((b.get("pages") or []) + (nb.get("pages") or [])))
-                drop.add(nb.get("id"))
-                p_id = b.get("id")
-                report["auto"].append({"fix": "merge-continue", "id": p_id, "absorbed": nb.get("id")})
-                merged.append(p_id)
-                i += 2
-                continue
+        b = kept[i]
+        if b.get("kind") == "para" and b.get("en") and not TERM_MIN.search(b["en"].rstrip()):
+            j, gap, blocked = i + 1, 0, False
+            while j < len(kept) and gap <= 8:
+                nb = kept[j]
+                if nb.get("kind") == "para":
+                    break
+                if nb.get("kind") in ("heading", "title"):
+                    blocked = True
+                    break
+                j += 1
+                gap += 1
+            if not blocked and j < len(kept):
+                nb = kept[j]
+                ne = nb["en"].lstrip() if nb.get("en") else ""
+                pg = (b.get("pages") or [0])[0]
+                npg = (nb.get("pages") or [0])[0]
+                if ne[:1].islower() and abs(npg - pg) <= 1 and b.get("id"):
+                    e = b["en"].rstrip()
+                    joiner = "" if e.endswith("-") else " "
+                    b["en"] = e + joiner + ne
+                    if b.get("zh") and nb.get("zh"):
+                        zj = "" if b["zh"].rstrip().endswith("，") else ""
+                        b["zh"] = b["zh"].rstrip() + zj + nb["zh"].lstrip()
+                    b["pages"] = sorted(set((b.get("pages") or []) + (nb.get("pages") or [])))
+                    drop.add(nb.get("id"))
+                    report["auto"].append({"fix": "merge-continue", "id": b.get("id"),
+                                           "absorbed": nb.get("id"), "skipped": gap})
+                    merged.append(b.get("id"))
+                    i = j + 1
+                    continue
         i += 1
     if merged:
         kept = [b for b in kept if b.get("id") not in drop]

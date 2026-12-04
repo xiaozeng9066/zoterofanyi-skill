@@ -18,7 +18,9 @@ import re
 from collections import Counter
 from pathlib import Path
 
-NUM_RE = re.compile(r"-?\d+(?:\.\d+)?(?:\s*[%‰])?|\*{1,3}")
+# 连字符不是负号（post-2000 / Free-Tukey），但汉字紧贴数字是正常的（「占6%」），
+# 所以只约束负号前面的字符，不能用 (?<![\w]) 把中文里的数字一起排除。
+NUM_RE = re.compile(r"(?:(?<![A-Za-z])-)?\d+(?:\.\d+)?(?:\s*[%‰])?|\*{1,3}")
 CITE_RE = re.compile(r"\([A-Z][A-Za-z&.\- ]+(?:et al\.?|and|&)?[,\s]*\d{4}[a-z]?\)"
                      r"|[A-Z][a-z]+ (?:and|&) [A-Z][a-z]+ \(\d{4}\)"
                      r"|\b[A-Z][a-z]+ et al\.? \(\d{4}\)")
@@ -104,6 +106,15 @@ def mag_values(text):
 def covered_by_equiv(num, en, zh):
     """判定一个"丢失"的数字是否其实用另一种中文写法出现了。"""
     tok = str(num)
+    # 0d) 集合符号 ∈ 被文本层拍平成 "2"：原文 "pi 2 P" / "gi 2 G"（实测 KZ842FI6 公式段），
+    #     译文还原成 "pi ∈ P" 是对的，不该要求出现数字 2。
+    if tok == "2" and re.search(r"\b[a-z]{1,3}\s+2\s+[A-Z]\b", en):
+        return True
+    # 0e) 上标引用编号被拍平成「句点+数字」：原文 "development.22 Prior analyses" 实为
+    #     development^{22}。译文写成「……相关^{22}」时数字仍应在，但若整句重组导致顺序变化，
+    #     按"引用编号"处理，不算数值丢失（长度 ≤3 才认，避免放过真正的数据）。
+    if len(tok) <= 3 and re.search(r"[A-Za-z]\.%s(?=\s|[A-Z])" % re.escape(tok), en):
+        return True
     # 0c) 欧式小数：原文写 P < 0,01，中文写 P < 0.01（本篇实测）。
     #     不能在 en 上做全局「逗号→小数点」替换：引用编号 [11,12] 会被改成 [11.12]，
     #     于是 11 和 12 双双「丢失」。只在这个数字紧跟「逗号+两位数字」且译文中
@@ -304,13 +315,20 @@ def check_document(blocks):
         for b in footnotes:
             fp = _fn_fingerprint(b.get("zh") or "")
             if fp:
-                fn_fp.append((fp, b.get("id")))
+                fn_fp.append((fp, b.get("id"), _norm_for_overlap(b.get("en") or "")))
         for b in paras:
             pz = _norm_for_overlap(b.get("zh") or "")
+            pe = _norm_for_overlap(b.get("en") or "")
             if len(pz) < 8:
                 continue
-            for fp, fid in fn_fp:
-                if fp in pz:
+            for fp, fid, fne in fn_fp:
+                if fp not in pz:
+                    continue
+                # 判据落在**原文**上：同一段文字在正文与脚注里各出现一次（抽取把脚注并进了
+                # 正文）才算泄漏。只在译文里撞到同一个公式/分类定义短语，是中文表述的必然
+                # 重合，不是泄漏（本轮 LELA8YIW p3-3 就属后者）。
+                leaked = bool(fne) and len(fne) >= 30 and fne[:60] in pe
+                if leaked or len(fp) >= 30:
                     issues.append({
                         "id": b.get("id"), "kind": b.get("kind"),
                         "issues": [("FAIL", f"脚注公式主干疑似泄漏进正文（与脚注块 {fid} 重复）")],

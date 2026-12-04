@@ -179,7 +179,8 @@
   "ctx_before": "而某些要素的组合也可能",
   "item": "p6-12",
   "src": "RB7BRXRA",
-  "inject": true
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
  },
  {
   "wrong": "平台",
@@ -848,7 +849,8 @@
   "ctx_before": "差异主要由学生群体的构成",
   "item": "p1-7",
   "src": "5VGKZT22",
-  "inject": true
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
  },
  {
   "wrong": "人员",
@@ -920,6 +922,106 @@
   "ctx_before": "在数字化",
   "item": "p5-0",
   "src": "HEWNNG6D",
+  "inject": true
+ },
+ {
+  "wrong": "显著",
+  "right": "较大",
+  "ctx_before": "肥胖率存在",
+  "item": "p1-8",
+  "src": "MH5STNIG",
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
+ },
+ {
+  "wrong": "通常",
+  "right": "平均",
+  "ctx_before": "",
+  "item": "p2-4",
+  "src": "KZ842FI6",
+  "inject": true
+ },
+ {
+  "wrong": "造成",
+  "right": "带来",
+  "ctx_before": "MRSA)在医院内",
+  "item": "p1-4",
+  "src": "2B2ZB2UL",
+  "inject": true
+ },
+ {
+  "wrong": "决定",
+  "right": "选择",
+  "ctx_before": "本项目",
+  "item": "p5-3",
+  "src": "2B2ZB2UL",
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
+ },
+ {
+  "wrong": "决定",
+  "right": "判断",
+  "ctx_before": "医生在指示时间",
+  "item": "p9-10",
+  "src": "2B2ZB2UL",
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
+ },
+ {
+  "wrong": "月经后",
+  "right": "矫正胎",
+  "ctx_before": "低于",
+  "item": "p1-3",
+  "src": "GSGTTJ56",
+  "inject": true
+ },
+ {
+  "wrong": "具有",
+  "right": "显示出",
+  "ctx_before": "中，研究显示 CT 诊断",
+  "item": "p2-2",
+  "src": "DBY8C6LM",
+  "inject": false,
+  "why": "同一个原文片段有多种改法，互相冲突"
+ },
+ {
+  "wrong": "切割",
+  "right": "截骨",
+  "ctx_before": "",
+  "item": "p6-1",
+  "src": "DBY8C6LM",
+  "inject": true
+ },
+ {
+  "wrong": "异质",
+  "right": "人工合成",
+  "ctx_before": "以及一系列",
+  "item": "p7-4",
+  "src": "DBY8C6LM",
+  "inject": true
+ },
+ {
+  "wrong": "实现",
+  "right": "使 CAD/CAM ",
+  "ctx_before": "",
+  "item": "p5-3",
+  "src": "DBY8C6LM",
+  "inject": true
+ },
+ {
+  "wrong": "加以良好",
+  "right": "妥善",
+  "ctx_before": "应",
+  "item": "p8-1",
+  "src": "Z8JUUNCU",
+  "inject": true
+ },
+ {
+  "wrong": "system",
+  "right": "制度",
+  "ctx_before": "（通常称 hukou ",
+  "item": "p3-6",
+  "src": "LELA8YIW",
   "inject": true
  }
 ]

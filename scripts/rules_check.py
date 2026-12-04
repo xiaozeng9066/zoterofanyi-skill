@@ -33,16 +33,22 @@ CAUSAL_NOISE = re.compile(r"决定性?因素?|决定作用")
 CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然", "一定会"]
 
 # ---- R1.4 限定词 / 否定 / 比较 ----
-HEDGE_EN = re.compile(r"\b(may|might|could|suggest(s|ed)?|appear(s|ed)?|likely|possibly"
+# may 后面紧跟数字时是月份（"May 10, 2022" / "May 20, 2024"），不是情态动词。
+HEDGE_EN = re.compile(r"\b(may(?!\s*,?\s*\d)|might|could|suggest(s|ed)?|appear(s|ed)?|likely|possibly"
                       r"|potentially|tend(s|ed)? to|seem(s|ed)?|plausibl[ey]|prima facie)\b", re.I)
 # 「physiologically plausible range/values」是数据合理性判断，不是对结论的限定——
 # 术语表里的 plausibility/plausible range 属方法学表述，命中会报假 FAIL（Zhu 2026 p3-5 实测）。
 HEDGE_NOISE = re.compile(r"plausibl[ey]\s+(ranges?|values?|measurements?|estimates?|limits?)"
-                         r"|physiologically\s+plausibl[ey]", re.I)
+                         r"|physiologically\s+plausibl[ey]"
+                         # "appeared in JAMA" 是「发表于」，不是「似乎」；同理 "appears in the table"
+                         r"|appear(?:ed|s|ing)?\s+in\b", re.I)
 HEDGE_ZH = ["不应", "不宜", "不可", "可能", "或许", "也许", "似乎", "提示", "倾向于", "有望", "未必", "表面上", "大致", "能否",
             "通常", "常常", "一般", "典型", "往往", "大体", "多半", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
 # 这些不是否定：whether or not / Yes or No / yes-no
-NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no", re.I)
+NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no"
+                        # "wearing no shoes and light clothing" 是测量规范（脱鞋、着轻衣），
+                        # 中文写成「脱鞋」没有否定字面，不该判成译文丢了否定。
+                        r"|(?:wearing|with)\s+no\s+(?:shoes?|footwear|clothes|clothing|socks)", re.I)
 # 行末断字（Nor-wegian / not-withstanding 之类）里的 "Nor" / "not" 不是否定词：
 # \b 在连字符处成立，会被误判成「原文有否定」并报假 FAIL（Lie 2016 p1-10 实测）。
 NEG_EN = re.compile(r"\b(not|no(?!\.)|never|none|neither|nor|without|fail(s|ed)? to|cannot"
@@ -177,16 +183,23 @@ def main():
                 add("R1.3", "FAIL", bid, f"原文为相关/预测表述，译文出现因果词 {bad}",
                     f"EN: {en[:110]} || ZH: {zh[:110]}")
 
+        # 参考文献段（整段英文照录是规定动作）与数据库检索式（OR/AND 串）不适用语义规则，
+        # 否则会拿「May」「obesity」这类词报限定词丢失/概念混用（本轮实测 9 条假 FAIL）。
+        _refs = bool(re.match(r"^\s*(?:References?|REFERENCES?|参考文献)", en)) or (
+            en.count("et al.") >= 2 and len(re.findall(r"\b(?:19|20)\d{2}\b", en)) >= 4)
+        _search = en.count(" OR ") >= 2 and en.count(" AND ") >= 1
+        _semantic = not (_refs or _search)
+
         # R1.4 限定词
         # "could not / may not / might not" 是否定，不是限定；不摘出去会被当成"限定词丢失"
         en_hedge = re.sub(r"\b(could|may|might|can|would|will)\s+not\b", " ", en)
         en_hedge = HEDGE_NOISE.sub(" ", en_hedge)
-        if HEDGE_EN.search(en_hedge) and not any(h in zh for h in HEDGE_ZH):
+        if _semantic and HEDGE_EN.search(en_hedge) and not any(h in zh for h in HEDGE_ZH):
             add("R1.4", "FAIL", bid, "原文有限定/不确定表述，译文未见对应限定词",
                 f"EN: {en[:110]} || ZH: {zh[:110]}")
         # R1.4 否定
         en_neg = NEG_NOISE.sub(' ', en)
-        if NEG_EN.search(en_neg) and not any(n in zh for n in NEG_ZH):
+        if _semantic and NEG_EN.search(en_neg) and not any(n in zh for n in NEG_ZH):
             add("R1.4", "FAIL", bid, "原文有否定，译文未见否定",
                 f"EN: {en[:110]} || ZH: {zh[:110]}")
         # R1.4 比较
@@ -195,7 +208,7 @@ def main():
                 f"EN: {en[:110]} || ZH: {zh[:100]}")
 
         # R2.2 概念区分
-        for rx, want, wrong in CONCEPTS:
+        for rx, want, wrong in (CONCEPTS if _semantic else []):
             if rx.search(en) and want not in zh:
                 add("R2.2", "WARN", bid, f"原文含「{want}」相关概念，译文未出现「{want}」",
                     f"ZH: {zh[:110]}")

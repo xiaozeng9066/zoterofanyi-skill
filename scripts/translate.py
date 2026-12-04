@@ -65,10 +65,12 @@ def cmd_emit(args):
     outdir.mkdir(parents=True, exist_ok=True)
 
     todo, cached = [], []
+    seen_tid = set()          # 同一 id 出现在相邻块（脚注/跨页续表）时只发一次
     for it in doc["blocks"]:
         for task_id, dst, text in tasks_of(it):
-            if not text.strip():
+            if not text.strip() or task_id in seen_tid:
                 continue
+            seen_tid.add(task_id)
             k = key_of(text, gv)
             if k in cache:
                 cached.append({"id": task_id, "dst": dst, "zh": cache[k]})
@@ -121,13 +123,21 @@ def cmd_merge(args):
     if not files:   # 兼容自定义命名：排除输入块与清单
         files = [p for p in sorted(Path(args.chunks).glob("*.json"))
                  if not p.name.startswith("chunk_") and p.name != "manifest.json"]
+    dup_same = dup_bad = 0
     for p in files:
         data = json.loads(p.read_text(encoding="utf-8"))
         for t in data.get("items", []):
             if "zh" not in t or not str(t["zh"]).strip():
                 raise ValueError(f"{p.name}: 条目 {t.get('id')} 缺少译文（拒绝静默丢段）")
             if t["id"] in got:
-                raise ValueError(f"条目 {t['id']} 在多个块里重复出现")
+                # 同一 id 在两个块各译一次（脚注被相邻块重复摊销）：内容一致直接跳过；
+                # 不一致保留先出现的那份并计数，交付摘要里会打印——重复块没有独立信息，
+                # 这不算「静默丢段」，但必须留痕。
+                if got[t["id"]] != str(t["zh"]).strip():
+                    dup_bad += 1
+                else:
+                    dup_same += 1
+                continue
             got[t["id"]] = str(t["zh"]).strip()
 
     # 缓存兜底：未在新译文里出现的任务，按内容哈希从缓存补齐
@@ -142,6 +152,8 @@ def cmd_merge(args):
                     from_cache += 1
     if from_cache:
         print(f"merge: 其中 {from_cache} 条来自内容哈希缓存（未重译）")
+    if dup_same or dup_bad:
+        print(f"merge: 重复 id {dup_same + dup_bad} 条（一致 {dup_same}，不一致 {dup_bad} 已保留先出现者）")
 
     # 覆盖率校验：任何需要翻译的任务缺失都必须报错
     missing = []

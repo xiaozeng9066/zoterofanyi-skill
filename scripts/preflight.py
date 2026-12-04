@@ -105,7 +105,13 @@ def main():
         if b["kind"] == "para" and CAP_LIKE and len(en) > 400:
             add("BLOCK", "D-图注混入正文", bid, "长正文块以 Fig./Table 开头：图注被并进正文段（应挂回图块）")
         if b["kind"] == "para" and HEAD_FRAG.match(en):
-            add("BLOCK", "E-段首残片", bid, f"段首有孤立小写片段：{en[:24]!r}")
+            # 长块且自带终止标点：残片是「上一段被排版切走」的尾巴，主体可译，
+            # 不该按致命错误拦（实测 TRIPOD 声明：'in Epidemiology [STROBE]) …' 之后
+            # 是一整段完整正文）。短块仍按 BLOCK，那是真的碎片段。
+            if len(en) > 300 and TERM.search(en[-60:]):
+                add("WARN", "E-段首残片", bid, f"段首残留片段（主体完整）：{en[:24]!r}")
+            else:
+                add("BLOCK", "E-段首残片", bid, f"段首有孤立小写片段：{en[:24]!r}")
         if TAIL_LETTER.search(en):
             add("WARN", "E-段末单字母", bid, f"段末句点后有孤立字母：{en[-12:]!r}")
 

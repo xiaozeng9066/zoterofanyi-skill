@@ -234,6 +234,29 @@ def find_reportlab_python():
     return None
 
 
+def dedup_block_ids(path):
+    """同一页有多个表格/图时，脚注会被各自从 1 编号 → 出现多个 `p5-fn1`。
+
+    重复 id 的后果不是"多几条"而是**译文错配**：merge 按 id 写回，后一条拿到前一条的
+    译文，于是 qa 报"原文数字未在译文中出现"（实测 MH5STNIG 30 条 FAIL 全由此而来）。
+    必须在 emit 之前改名，让 chunk/trans/merge 全链路唯一。
+    """
+    doc = load_json(path, {}) or {}
+    blocks = doc.get("blocks") or []
+    seen, n = {}, 0
+    for b in blocks:
+        i = str(b.get("id") or "")
+        if not i:
+            continue
+        seen[i] = seen.get(i, 0) + 1
+        if seen[i] > 1:
+            b["id"] = "%s-r%d" % (i, seen[i])
+            n += 1
+    if n:
+        path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    return n
+
+
 # ────────────────────────────── prepare ──────────────────────────────
 def cmd_prepare(a):
     W = Path(a.work).resolve()
@@ -302,6 +325,10 @@ def cmd_prepare(a):
     if a.layout_fix:
         print("\n[5b] 本篇版面修补：%s" % a.layout_fix)
         sh([PY, Path(a.layout_fix).resolve()], tail=8)
+
+    n_dup = dedup_block_ids(skel_fn)
+    if n_dup:
+        print("  [5b] 重复块 id 去重：%d 个（同页多表的脚注各自从 1 编号，不修会致译文错配）" % n_dup)
 
     print("\n[5c] 版面自检 + 通用安全修补（layout_probe，0 token）")
     sh([PY, HERE / "layout_probe.py", skel_fn, "--apply",

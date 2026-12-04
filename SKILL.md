@@ -53,10 +53,19 @@ S=<skill>/scripts ; PY=<venv python> ; W=<work>   # 路径见 paths.py，不要�
 "$PY" "$S/iterate_commit.py" -v vX.Y -m "..."
 ```
 
-**一次跑多篇（v2.30 实测）**：多篇不是重复上面的七步，而是把同一步**并成一条命令**——
-`prepare`/`check`/`deliver` 各用一次 `for` 循环跑完全部篇目，译文与审校各用**一条消息**
-发完全部子代理。三篇 32 页实测：112 次往返（含修脚本），纯流程约 5 次模型动作/篇。
-先把 `scan_todo.py --collection <key> --todo-only` 跑一遍，确认哪几篇真有 PDF 再开工。
+**一次跑多篇（v2.31 实测：10 篇 111 页）**：用 `batch.py`，一个阶段一条命令——
+```bash
+"$PY" "$S/scan_library.py" --json cand.json                  # 全库盘点：有 PDF、没双语版
+"$PY" "$S/batch.py" plan --from-json cand.json --keys A,B,C --shard-count 1
+"$PY" "$S/batch.py" prep    --batch batch.json --jobs 4       # 抽取→版面自检→Gate 1→分块→译卡
+"$PY" "$S/batch.py" packs   --batch batch.json                # 打印「读某卡，照做」的一行提示词
+#   一条消息发完全部译卡（一卡一子代理）→ trans_NNN.json
+"$PY" "$S/batch.py" check   --batch batch.json --jobs 4       # 合并→QA→规则→审校包
+#   一条消息发完全部审校包（一包一子代理）→ fix_NNN.json
+"$PY" "$S/batch.py" deliver --batch batch.json --jobs 4 --snapshot fixtures_full
+"$PY" "$S/batch.py" status  --batch batch.json                # 矩阵：门禁/自检/qa/rules/成品
+```
+实测：主会话 **0.9 次往返/页**、**0.26 分钟/页**、**0.19M token/页**。串行代理是反向优化（规则 97）。
 
 **往返预算（硬指标，写进 metrics）**：≤ **40 次工具调用/篇**（含 Bash/Read/Edit/Agent）。
 超了先问自己：这件事能不能让脚本做？——能，就改脚本，不要在对话里一步步试。
@@ -1177,6 +1186,27 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
       `_uncached_tasks()` 核对覆盖，全覆盖就直接合并。
     - 数据修复只能做「加」或「删指定 id」，并在动手前把要删的 id 列出来；批量过滤一律
       先写 `--dry-run` 输出到文件看一眼。
+
+97. **一个作业单元派一个子代理，不要把多个单元串给同一个子代理**（v2.31 实测，反直觉）：
+    10 篇 111 页的 A 组把 4–6 个单元串给一个子代理，子代理侧 **0.327M token/页**；
+    3 篇 31 页的 B 组一单元一子代理 **0.128M token/页**（省 61%）。原因：串行代理每完成一次
+    工具调用都要把**累积上下文**重发一遍，省下的固定开销（系统提示约 2k）远小于涨上去的重发量。
+    `brief.py --per-pack` 默认 1；只有「并发子代理数被平台卡死」时才合并。
+    同时把提示词压到一句话：`读 <译卡> 并照它做，只回 done。`（45 字，实测足够——规则都在卡里）。
+
+98. **批次是一等对象：plan 一次、每个阶段一条命令、多机按分片领取**（v2.31）：
+    `batch.py plan --from-json <scan.json> --keys A,B,C --shard-count N` 建批次（复制 PDF、取元数据、
+    算 label、按页数 LPT 贪心均分）；`prep/check/deliver --batch <json> --jobs N` 多进程跑完一个阶段；
+    `packs` 打印可直接复制的派活清单；`status` 出矩阵；`export --shard i/N` 导出可搬运清单。
+    换机器只换 `--shard`，产物路径不变即天然汇合。`doctor` 先报能力（CPU/内存/MinerU/渲染/Zotero），
+    16 核 16 GB 上 `--jobs 4` 抽取 0.03 分钟/页——**并行度是免费的效率，不用就是浪费**。
+    注意：`emit` 不会清理上一轮的 `chunk_*.json`，重发前必须先删，否则新旧块混在一起（本轮踩过）。
+
+99. **`error_patterns` 只收泛化句式建议，不收具体论文整句**（v2.31，公开库硬约束）：
+    整句必然含真实正文，进 `tm/` 就会被公开门禁拦；更麻烦的是 **git 历史擦不掉**。
+    本轮 `build_memory` 把机构地址、缩略语表、方法学长句一并收成「整句模式」，
+    24 条里 22 条必须清除。判据：`reason` 非空且不含具体研究内容（机构名/队列名/检索式）才收；
+    `wrong/right` 只放合成示例。词级纠正（`term_fixes`）不受此限，它本来就是最小片段。
 
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）
 
