@@ -19,6 +19,11 @@ from pathlib import Path
 
 PUA = re.compile(r"[\uf000-\uf0ff]")
 TAIL = re.compile(r"([.!?])\s*[a-z]$")
+# DOI / URL 的末位字母是标识符的一部分，不是抽取噪声。
+# 实测（2026-12-04 横评）：`…/j.1467-789X.2008.00475.x` 被 TAIL 截成 `…00475.`，
+# 参考文献里的 DOI 直接失效；36 条 DOI 里有 2 条中招。判据不能只看"句点后单字母"，
+# 还要看整段末尾是不是一条链接/DOI。
+LINKISH = re.compile(r"(?i)(?:10\.\d{4,9}/|https?://|www\.)\S*$")
 URL_HOST = re.compile(r"(https?://\S+) (?=(?:[\w-]+\.)+(?:com|org|uk|cn|net|edu|gov)\b)")
 ITALIC = re.compile(r"\*([A-Za-z][^*]{0,40})\*")
 FIELDS = ("en", "zh", "caption_en", "caption_zh", "note_en", "note_zh")
@@ -92,7 +97,7 @@ def clean(text, stats, math=True):
         t = t.replace("\u200b", "").replace("\u200c", "")
     if PUA.search(t):
         n = len(PUA.findall(t)); t = PUA.sub("*", t); stats["私用区字符"] += n
-    if TAIL.search(t):
+    if TAIL.search(t) and not LINKISH.search(t):
         t = t[:TAIL.search(t).start(1) + 1]; stats["段末孤立字母"] += 1
     for _ in range(3):
         new = URL_HOST.sub(r"\1", t).replace("://www. ", "://www.")
