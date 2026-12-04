@@ -701,6 +701,16 @@ def cmd_finish(a):
         out_pdf.unlink()
     label = a.label or ""
 
+    # 表格透明文本层（v2.34）：让「原图裁切」的表格重新可搜索/可复制。
+    # 必须在渲染**之前**用带 PyMuPDF 的 $PY 算好落盘——渲染走的是另一个解释器
+    # （MinerU venv，只有 reportlab），它读 <work>/textlayer.json，自己算不了。
+    # 0 token、纯本地；失败只 WARN，不阻断交付（顶多是表内文字搜不到，不该让整篇失败）。
+    try:
+        sh([PY, HERE / "textlayer.py", final, "--out", str(Path(final).parent / "textlayer.json")],
+           tail=3, needed=False)
+    except Exception as e:
+        print(f"  [WARN] 表格文本层预计算失败（{e}）：表内文字将不可搜索")
+
     # 首选 HTML->PDF（版式最好）；本机 Edge 常被沙箱打死，失败自动回退 reportlab。
     # render_route 记录实际走的路线：HTML 版式最好；回退 reportlab 属「版式降级」，必须显式标注
     render_route = "html" if not a.no_edge else "reportlab(no-edge)"

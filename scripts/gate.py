@@ -322,7 +322,7 @@ def gate_meta(cfg: dict) -> list[dict]:
     out = []
     gate_scripts = ["paths", "preflight", "iterate_commit", "regression_suite",
                     "check_readme", "public_sanitize", "zotero_api", "zotero_ctl", "detect_env",
-                    "qa", "rules_check", "sanitize", "term_audit"]
+                    "qa", "rules_check", "sanitize", "term_audit", "textlayer"]
     for name in gate_scripts:
         m = _load_module(name)
         out.append({"gate": "meta.import", "key": name,

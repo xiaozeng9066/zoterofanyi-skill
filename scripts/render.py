@@ -95,9 +95,48 @@ def esc(t):
     )
 
 
-def render(data, basedir=None):
+def table_textlayer_html(b, spans, img_path, landscape):
+    """表格图片 + 同位置透明文本层（HTML 路线的等价实现，见 textlayer.py 的说明）。
+
+    reportlab 路线用 PDF 渲染模式 3；HTML→Chromium 打印没有「不可见文本」这种开关，
+    等效做法是 `color: transparent` 的绝对定位 span —— Chromium 仍会把它写进 PDF 文本层，
+    所以搜索/复制照样有效，而屏幕上与打印结果都是透明的。
+
+    这里必须给容器**显式 pt 尺寸**：百分比定位要求父元素高度确定，而原先是
+    `width:auto; max-height:820px`，高度由图片自己决定，绝对定位的 top 就失去了基准。
+    可用宽度 = A4 减去本页边距（竖版 180mm、横版 267mm），相当于把原来的
+    「等比缩放到可用宽度、且不超 820px 高」重算了一遍。
+    """
+    sz = png_size(img_path)
+    avail_w = (297 - 34) * 72 / 25.4 if landscape else (210 - 30) * 72 / 25.4
+    if sz:
+        w = avail_w
+        h = w * sz[1] / max(sz[0], 1)
+        max_h = 820 * 72 / 96.0            # 沿用 CSS 的 max-height:820px
+        if h > max_h:
+            h, w = max_h, max_h * sz[0] / max(sz[1], 1)
+        dim = f"width:{w:.1f}pt;height:{h:.1f}pt;"
+    else:
+        w = h = None
+        dim = "width:100%;"
+    out = [f'<div class="tlbox" style="position:relative;{dim}margin:0 auto;">',
+           f'<img src="{esc(b["image"])}" alt="{esc(b["kind"])}" '
+           f'style="width:100%;height:100%;border:1px solid #ddd;display:block;">']
+    if w and h:
+        for u, v, size_rel, txt in spans:
+            fs = max(1.0, size_rel * h)
+            out.append(
+                f'<span style="position:absolute;left:{u * 100:.3f}%;top:{v * 100:.3f}%;'
+                f'font-size:{fs:.2f}pt;line-height:1;color:transparent;white-space:pre;'
+                f'pointer-events:none;">{html.escape(txt)}</span>')
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def render(data, basedir=None, layer=None):
     m = data["meta"]
     basedir = Path(basedir) if basedir else Path.cwd()
+    layer = layer or {}
     parts = ['<!doctype html><html lang="zh"><head><meta charset="utf-8">',
              f"<style>{CSS}</style></head><body>"]
 
@@ -181,7 +220,18 @@ def render(data, basedir=None):
                     landscape = True
                     cls += " landscape"
             parts.append(f'<figure class="{cls}">')
-            parts.append(f'<img src="{esc(b["image"])}" alt="{esc(b["kind"])}">')
+            spans = layer.get(Path(img_path).stem, []) if (img_path and b["kind"] == "table") else []
+            if spans and img_path:
+                ip = Path(img_path)
+                if not ip.is_absolute():
+                    ip = basedir / ip
+                try:
+                    parts.append(table_textlayer_html(b, spans, ip, landscape))
+                except Exception as e:
+                    print(f"  [WARN] 表格文本层渲染失败（{e}）：退回纯图片")
+                    parts.append(f'<img src="{esc(b["image"])}" alt="{esc(b["kind"])}">')
+            else:
+                parts.append(f'<img src="{esc(b["image"])}" alt="{esc(b["kind"])}">')
             if b["kind"] == "table" and not (b.get("caption_zh") or b.get("caption_en")):
                 parts.append('<figcaption><div class="capzh">（上接前页表格，同一表格的续页）</div></figcaption>')
             if b.get("caption_zh") or b.get("caption_en"):
@@ -221,7 +271,17 @@ def main():
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     basedir = Path(args.json_path).resolve().parent
-    out.write_text(render(data, basedir=basedir), encoding="utf-8")
+    # 表格透明文本层：渲染环境通常没有 PyMuPDF，只读 <work>/textlayer.json（pipeline 预计算）
+    layer = {}
+    try:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from textlayer import load_cached
+        layer = load_cached(args.json_path)
+        print(f"  表格文本层：{len(layer)} 张表")
+    except Exception as e:
+        print(f"  [WARN] 表格文本层不可用（{e}）：表内文字将不可搜索")
+    out.write_text(render(data, basedir=basedir, layer=layer), encoding="utf-8")
     print(f"wrote {out}  blocks={len(data['blocks'])}")
 
 

@@ -9,7 +9,7 @@
 
 用法: python build_pdf_reportlab.py <bilingual.json> <out.pdf> [页脚标签]
 """
-import argparse, json, re, sys
+import argparse, json, os, re, sys
 from pathlib import Path
 
 from reportlab.lib.pagesizes import A4, landscape
@@ -130,6 +130,44 @@ def make_styles():
     }
 
 
+class TextLayerImage(Image):
+    """表格图片 + 同位置不可见文本层（PDF 渲染模式 3）。
+
+    为什么这样做：交付约定里表格用「原图裁切」保真，代价是表内文字成了像素——
+    用户在 Zotero 里搜不到、也选不中表里的数字（v2.33 横评里对手是 1.00、本方 0.23）。
+    叠加不可见文本后像素一个字节不变，但文本层有真值，可搜索/可复制/可高亮。
+    span 的 (u, v) 是归一化坐标（v 自图片顶部向下），由 textlayer.py 统一算好。
+    """
+
+    def __init__(self, path, width, height, spans=None):
+        Image.__init__(self, path, width=width, height=height)
+        self._spans = spans or []
+
+    def draw(self):
+        Image.draw(self)
+        if not self._spans:
+            return
+        c = self.canv
+        c.saveState()
+        try:
+            c.setTextRenderMode(3)          # 3 = invisible：写文本对象、不上色
+        except Exception:
+            c._code.append("3 Tr")          # 老版本 reportlab 没这个方法
+        ok = 0
+        for u, v, size_rel, txt in self._spans:
+            fs = max(0.6, size_rel * self.drawHeight)
+            # 只画原位：图片左下角为原点，v 自顶部向下 → y 要翻转
+            x, y = u * self.drawWidth, self.drawHeight * (1.0 - v)
+            try:
+                c.setFont(font_for(txt), fs)
+                c.drawString(x, y, txt)
+                ok += 1
+            except Exception:
+                continue                    # 单条字体缺失不该毁掉整页
+        c.restoreState()
+        self._span_drawn = ok
+
+
 def src_label(pages):
     if not pages:
         return ""
@@ -145,6 +183,33 @@ def build(json_in, out_pdf, label=""):
     workdir = Path(json_in).resolve().parent
     st = make_styles()
     story = []
+
+    # ---- 表格透明文本层（v2.34）----
+    # 只对 table 生成：图注/表注本来就是可见真文本，公式是纯图形符号，
+    # 给它们加层只会制造重复搜索结果。
+    # 两级来源：① <work>/textlayer.json（pipeline 用带 PyMuPDF 的 $PY 预计算）
+    #           ② 现场算（本解释器有 PyMuPDF 时）；都没有就 WARN，绝不静默降级。
+    layer = {}
+    if os.environ.get("ZB_NO_TABLE_TEXTLayer") == "1":
+        print("  表格文本层：已按 ZB_NO_TABLE_TEXTLayer=1 关闭")
+    elif any(b.get("kind") == "table" for b in blocks):
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from textlayer import load_cached, build_layer
+            layer = load_cached(json_in)
+            if layer:
+                print("  表格文本层（预计算）：%d 张表 / %d 个 span（不可见）"
+                      % (len(layer), sum(len(v) for v in layer.values())))
+            else:
+                layer = build_layer(json_in)
+                if layer:
+                    print("  表格文本层（现场计算）：%d 张表 / %d 个 span（不可见）"
+                          % (len(layer), sum(len(v) for v in layer.values())))
+                else:
+                    print("  [WARN] 表格文本层为空：表内文字仍不可检索")
+        except Exception as e:
+            print(f"  [WARN] 表格文本层不可用（{e}）：表内文字仍不可检索。"
+                  f"补救：用带 PyMuPDF 的 python 跑 textlayer.py <json> --out <work>/textlayer.json")
 
     # ---- 标题页信息 ----
     story.append(Paragraph(rich(norm(meta.get("title_zh", ""))), st["title_zh"]))
@@ -253,7 +318,12 @@ def build(json_in, out_pdf, label=""):
                         maxh = page_h - TM - BM - reserve
                         scale = min(maxw / iw, maxh / ih, 1.0)
                         w = iw * scale; h = ih * scale
-                        story.append(Image(str(ip), width=w, height=h))
+                        # 表格：图片 + 同位置不可见文本（可搜索/可复制）；图/式保持纯图片
+                        spans = layer.get(Path(img).stem, []) if kind == "table" else []
+                        if spans:
+                            story.append(TextLayerImage(str(ip), width=w, height=h, spans=spans))
+                        else:
+                            story.append(Image(str(ip), width=w, height=h))
                     except Exception as e:
                         story.append(Paragraph(f"[图片缺失: {img} ({e})]", st["cap_en"]))
             cz = rich(norm(b.get("caption_zh", ""))); ce = rich(norm(b.get("caption_en", "")))

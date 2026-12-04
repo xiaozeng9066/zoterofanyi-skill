@@ -8,6 +8,29 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.34 — 2026-12-04 · 表格透明文本层：把横评里唯一完败的指标打平（规则 102）
+
+- 起因：v2.33 首次对外横评（vs pdf2zh-next/BabelDOC，3 篇 37 页）里，术语一致率与
+  兼容汉字本方两胜，**表格数字可检索性完败**（0.795 / 0.344 / 0.230 vs 1.00 / 1.00 / 1.00）——
+  表格按交付约定是原图裁切，表内文字成了像素，用户在 Zotero 里搜不到、选不中。
+  用户拍板「现在立项修」，且不做同引擎复测（承认引擎差异这一局限）。
+- **新增 `scripts/textlayer.py`**：从原 PDF 原生文本层取表格 rect 内的文本 run，等比映射成
+  归一化 `(u, v, size_rel)`；`build_pdf_reportlab.py` 用 `TextLayerImage` 在 `draw()` 里
+  以 `setTextRenderMode(3)` 原位写回，`render.py` 用 `color:transparent` 绝对定位 span
+  等价实现（Chromium 照样写入 PDF 文本层）。
+- **实测（同 JSON 同标签重渲染）**：表格数字召回 **1.000 / 0.984 / 1.000**（均值 0.456→0.995，
+  对手 1.000）；正文数字 0.908 / 0.352 / 0.905、术语 0.895 / 0.869 / 0.914、兼容汉字 0、
+  页数 25 / 30 / 46 **全部不变**。像素不变已 A/B 验证：逐页 pixmap md5 完全一致，
+  文本量 +5945 字符，5 张表 938 个词全部落在表格图片 bbox 内。黄金集 16/16、成品自检 0 BLOCK。
+- 三个坑（都写进规则 102，别再踩）：负号是独立 span 必须拼成一串，否则 `-0.836` 永远搜不到；
+  相邻单元格必须断开并补空格，否则 `523.352137.58` 一起废；补的空格不能被 `rstrip()` 吃掉。
+  另：U+2212 在 cp1252 和 STSong-Light 里都没有字形，符号必须折 ASCII。
+- **架构决定**：渲染环境（MinerU venv）只有 reportlab、没有 PyMuPDF，**不往那里装依赖**——
+  改由 `pipeline.py finish` 在渲染前用 `$PY` 预计算 `<work>/textlayer.json`，渲染器只读 JSON
+  （带 mtime 失效判定）。`textlayer.py` 的 `import pymupdf` 因此必须延迟到函数内。
+- 已知局限：`render.py` 的 HTML 路线本机**无法实测**（Edge `--headless=new` 静默不产 PDF，
+  v2.28 已确认），其几何与 reportlab 共用同一份 `size_rel`/`(u,v)`，换到能跑 Edge 的机器需复验。
+
 ## v2.33 — 2026-12-04 · 交付季核查：Zotero 启停纳入流水线（规则 101）+ 5 处历史挂回遗留清零
 
 - 起因：用户要求「核查这两天 16 篇是否都译好、都进 Zotero」，并追加一句
