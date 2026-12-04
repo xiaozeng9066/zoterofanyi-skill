@@ -1034,6 +1034,16 @@ def cmd_deliver(a):
         # 现在子项清单走 API → sqlite 兜底，附件比对 md5 幂等，回读也读真实文件大小。
         tag = "群组文库" if lib != "users/0" else "我的文库"
         print("\n[post 5/5] 挂回 Zotero（%s · %s）" % (a.item_key, tag))
+        # Local API 只在 Zotero 运行时存在。以前「挂回失败」经常只是软件被关了（端口 10061
+        # 拒绝连接），却容易被读成权限或数据问题。这里先 ensure（没开就拉起），失败才降级。
+        # 不想被自动拉起就设 ZB_NO_ZOTERO_START=1（批量跑机房机器时用）。
+        if not os.environ.get("ZB_NO_ZOTERO_START"):
+            ctl = HERE / "zotero_ctl.py"
+            if ctl.is_file():
+                rc0, out0 = sh([PY, ctl, "ensure", "--wait", "60"], tail=0, needed=False)
+                if rc0 != 0:
+                    print("  Zotero 未就绪（%s）→ 仍尝试写入，失败请手工启动后重跑 deliver"
+                          % (out0.strip().splitlines() or ["启动失败"])[-1][:90])
         title = a.attach_title or ("%s_中英对照.pdf" % (a.label or W.name))
         rc3, out3 = sh([PY, HERE / "zotero_api.py", "attach", a.item_key, out_pdf,
                         "--title", title] + (["--replace"] if a.replace else []),

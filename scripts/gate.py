@@ -321,7 +321,7 @@ def gate_meta(cfg: dict) -> list[dict]:
     """元门禁：门禁脚本本身可 import（语法有效、依赖可解析）。守门人自检。"""
     out = []
     gate_scripts = ["paths", "preflight", "iterate_commit", "regression_suite",
-                    "check_readme", "public_sanitize", "zotero_api", "detect_env",
+                    "check_readme", "public_sanitize", "zotero_api", "zotero_ctl", "detect_env",
                     "qa", "rules_check", "sanitize", "term_audit"]
     for name in gate_scripts:
         m = _load_module(name)

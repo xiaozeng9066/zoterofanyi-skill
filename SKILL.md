@@ -255,6 +255,10 @@ $MIDDLE = (Get-ChildItem "$W\work\mineru" -Recurse -Filter "*_middle.json" | Sel
 #      $PY "$S\zotero_api.py" dedupe <条目key> [--apply]          # 清同名重复附件/笔记
 #      $PY "$S\zotero_api.py" tidy   <条目key> --pdf <成品.pdf>   # 去重+覆盖+回读（推荐）
 #      $PY "$S\zotero_api.py" selftest <条目key>                  # 增改查删四步连通性自检
+#    启停 Zotero（Local API 的前置条件，规则 101）：
+#      $PY "$S\zotero_ctl.py" status | ensure | start | stop [--force] | restart
+#      ensure = 没开就拉起、已开就不动；start 会轮询到 API 就绪（实测 4.4 秒）；
+#      stop 默认优雅关闭（Zotero 自己合并 -wal），--force 才强杀。
 #    个人库与群组库（groups/<groupID>）**都支持增删改查**；库前缀自动解析（规则 95/100）。
 #    注意：子命令直接跟脚本名，**没有 cli 层**；$S 已是 scripts 目录，不要再拼一层 scripts\。
 #    写入路径（自动降级，无需人工干预）：
@@ -524,6 +528,10 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
   且 `strict_max_version` 一越界（升 Zotero 10）就被 `appDisabled`。Local API 是官方路线，不再维护插件。
 - **自检**：`$PY "$S\zotero_api.py" status` → `local_api.ok:true` 才走 Local API；
   挂完跑 `verify <条目key>`，`ok:true` 才算挂好（附件有 title + storage 字节数 > 0 + 笔记正文非空）。
+- **Zotero 没开时不要判「写不进去」**：端口 `10061`（connection refused）= 软件没运行，不是权限。
+  先 `$PY "$S\zotero_ctl.py" ensure`（没开就拉起，实测 4.4 秒到 API 就绪），再判断；
+  `deliver` 已内置这一步（`ZB_NO_ZOTERO_START=1` 可关闭自动拉起）。收尾需要 Zotero 释放
+  `-wal` 时用 `zotero_ctl.py stop`（优雅关闭），**别直接 `taskkill /F`**（规则 101）。
 
 ## 2026-10 新增：Nature / IJO 双栏版式的 6 类特例（Jia 2017，7 页，实测）
 
@@ -1254,6 +1262,24 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
        被 `except` 吞成空清单——**任何「查询为空」的兜底都要先确认是真的空，还是 SQL 报错被吞**。
      - 判据：`verify` 的 `ok:true` 必须建立在「附件有 title + storage 文件字节数 > 0 + 笔记正文 > 20 字」
        三件事上；`dedupe` 之后同一条目只该剩 1 份原文 + 1 份双语 + 1 条说明笔记。
+
+101. **Zotero 的启停是流水线能力，不是「让用户去点图标」**（v2.33，用户明确要求）：
+     Local API 只存在于 Zotero 运行期间，端口 `10061` 是**软件没开**、不是权限问题——这条区分
+     比修复本身更重要，否则「核对失败」会被误读成数据丢了。落地 `scripts/zotero_ctl.py`：
+     | 命令 | 语义 | 实测 |
+     |---|---|---|
+     | `status` | 进程 + `local_api.ok` + `server_id` + exe 路径 | 三个 PID、API 200 |
+     | `ensure` | 没开就开、已开不动（流水线默认动作） | `noop` / `started` |
+     | `start [--wait 120]` | 拉起并轮询到 API 就绪 | **4.4 秒** |
+     | `stop [--force]` | 默认优雅关闭（Zotero 自己合并 `-wal`） | `stopped` |
+     | `restart` | 关→开，用于让 sqlite 落盘后再读 | 16 秒，PID 变化 |
+     - **优雅关闭优先**：`taskkill /IM zotero.exe`（不带 `/F`）等价于点窗口关闭，`-wal` 会合并；
+       `--force` 只在卡死时用，之后必须回读 sqlite 确认没丢最后一次写入。
+     - **`deliver` 已内置 `ensure`**：挂回前先确认通道，失败才打印手工指引；批量跑机房机器
+       （不允许弹窗）设 `ZB_NO_ZOTERO_START=1` 关闭自动拉起。
+     - **不要为了读 sqlite 就让用户关软件**：Zotero 运行时读副本（带 WAL）就够；只有直写才要求退出。
+     - 判据：任何「挂回失败」先 `zotero_ctl.py status`，`local_api.ok:false` 就先 `ensure`，
+       确认通道活着再谈权限/数据——**先证明通道，再证明数据**（规则 100 的同一条道理）。
 
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）
 
