@@ -37,7 +37,7 @@
 | 主工具 Python（含 PyMuPDF） | `paths.py --check` | `python` 路径存在 + `python_has_fitz=yes` | 装 PyMuPDF，或 `detect_env.py` 重指 |
 | MinerU Python | `paths.py` | `mineru_python` 存在 | 表格/公式抽取不可用（可先跳过） |
 | Edge/Chromium | `paths.py` | `browser` 存在 | PDF 渲染走 reportlab 回退 |
-| Zotero 挂回 | `zotero_api.py status` | `local_api.ok=true`（server_id 非空） | 挂回改 sqlite 直写（须退 Zotero） |
+| Zotero 挂回 | `zotero_api.py status` + `selftest <key>` | `local_api.ok=true`（server_id 非空）；`selftest` 增改查删四步全 true（个人库与群组库各测一次） | 挂回改 sqlite 直写（须退 Zotero） |
 | git 命令 | `gate.py` | `git --version` 可用 | 版本控制/同步全断 |
 | 远端 origin | `gate.py` | `git remote get-url origin` 有值 | `connect_github.py --remote <url>` |
 | 代理连通 | `sync_now.py --status` | 候选端点 `ls-remote` 真通（走代理） | 见规则 61；国内必须走代理 |

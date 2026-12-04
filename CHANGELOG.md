@@ -8,6 +8,35 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.32 — 2026-12-04 · 纠正「群组库只读」误判：Zotero 增删改查全通（规则 95 改写、100 新增）
+
+- 起因：用户指出「Zotero 本地 API 对群组库不允许只读，我应该是增删改查都具备，自己解决」。
+  复核结论：**用户是对的，v2.30 的规则 95 是误判**，且误判代价是真实的——群组条目被标
+  「需手工（群组库只读）」，重跑又重挂，DBY8C6LM 积了 **5 份 14MB 双语 PDF + 5 条同标题笔记**，
+  KZ842FI6 积了 4 份。
+- **三个假象（都不是权限问题）**：
+  ① `users/0` 取群组条目必然 404 → 必须先解析 `groups/<groupID>`（`_lib_prefix`，已在 v2.30 修）；
+  ② 写请求体必须是 **JSON 数组**，传对象返回 `400 Uploaded data must be a JSON array`；
+  ③ `GET .../items` 与 `.../items/<key>/children` 对群组库**恒返回 `[]`**（单条目 GET 正常）
+     → 「挂上了却回读不到」→ 判失败 → 重挂 → 副本堆积。
+  另外两个真 bug：`_ro()` 只复制 `zotero.sqlite`（**不带 `-wal`**，Zotero 10 的新写入全在 WAL 里，
+  副本看不到）；`itemAttachments` 在 Zotero 10 **没有 `filename`/`md5` 列**（文件名在 `path`，
+  散列在 `storageHash`），按 Web API 字段名写 SQL 会 `no such column`，被 `except` 吞成空清单。
+- **落地（全部实测闭环）**：
+  * `zotero_api.py` 新增 `children_of()`（API → sqlite 带 WAL 兜底）、`verify_item()`、
+    `delete_item()`、`update_item()`、`dedupe_item()`；CLI 新增
+    `children / verify / delete / update --field|--tag / dedupe --apply`。
+  * `attach` 幂等：同文件名 + 同 md5 → `skipped: same-md5`；同名不同内容 → 三阶段替换
+    （不再堆新副本）。`pipeline.deliver` 删掉群组库降级分支，两库同路，摘要标「群组文库 / 我的文库」，
+    回读改用 `verify`（附件有 title + storage 字节数 > 0 + 笔记正文非空）。
+  * `search_items` 在 API 返回空时退回 sqlite 全库搜（群组库搜不到 ≠ 库里没有）。
+- **实测**：群组条目 KZ842FI6 跑完整 `deliver` → Gate 2 / 0 BLOCK、成品自检 0 BLOCK、回归六项通过、
+  附件 + 笔记自动挂回、`verify ok:true`；`update`（PATCH 笔记，version 103 回读一致）、
+  `delete`（204 + 404 回读）均通过。清理 DBY8C6LM 9 项 / KZ842FI6 6 项重复，各剩
+  「1 份原文 + 1 份双语 + 1 条说明笔记」，双语 PDF 覆盖后字节数与工作区成品一致（14,388,335）。
+- 学到的东西：**「API 返回空」和「没有权限」是两件事**；把空数组当失败，会让修复动作变成
+  重复写入。凡「读不到 → 重试」的逻辑，先确认「读」本身是可靠的。
+
 ## v2.31 — 2026-12-04 · 一次 10 篇（111 页）：批量编排 + 译卡瘦身（往返 −74%、token −71%）
 
 - 起因：用户要求「减少 50% 以上冗余过程和提示词，达到 150% 效率和 100% 质量，减少 50% token，

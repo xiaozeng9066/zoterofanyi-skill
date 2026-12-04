@@ -1027,30 +1027,25 @@ def cmd_deliver(a):
         sys.path.insert(0, str(HERE))
         import zotero_api as zac                      # noqa: WPS433
         lib = zac._lib_prefix(a.item_key)
-        if lib != "users/0":
-            # 群组文库（libraryID>1）的条目：Local API 对群组库**只读**，写请求会挂住
-            # 到超时（2026-12-03 实测：POST groups/<gid>/items 20s 无响应）。这里直接
-            # 降级为「本地交付 + 手工挂回」并说清楚怎么做，不假装成功也不白等。
-            print("\n[post 5/5] 挂回 Zotero：条目在群组文库（%s），Local API 只读 → 跳过自动挂回" % lib)
-            print("  手工挂回：把下面这份 PDF 拖到 Zotero 该条目下即可")
-            print("  %s" % out_pdf)
-            extra["att"] = "需手工（群组库只读）"
-            note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
-            if not note.is_file():
-                write_project_note(note, W, out_pdf, a, extra)
-            print("  说明笔记已生成（内容同上，可一并拖入或复制）：%s" % note)
-            extra["note"] = "本地"
-        else:
-            print("\n[post 5/5] 挂回 Zotero（%s）" % a.item_key)
+        # 2026-12-04 纠正：群组文库（`groups/<gid>`）的增删改查**全部可用**，以前的
+        # 「只读 → 跳过自动挂回」是误判。当时的三个假象：① 用 users/0 取群组条目必然 404；
+        # ② POST 体必须是**数组**，传对象报 400（不是权限问题）；③ `.../children` 对群组库
+        # 恒返回 []，于是「挂好了也看不出来」，重跑就再挂一份（DBY8C6LM 曾堆 5 份 14MB）。
+        # 现在子项清单走 API → sqlite 兜底，附件比对 md5 幂等，回读也读真实文件大小。
+        tag = "群组文库" if lib != "users/0" else "我的文库"
+        print("\n[post 5/5] 挂回 Zotero（%s · %s）" % (a.item_key, tag))
         title = a.attach_title or ("%s_中英对照.pdf" % (a.label or W.name))
         rc3, out3 = sh([PY, HERE / "zotero_api.py", "attach", a.item_key, out_pdf,
                         "--title", title] + (["--replace"] if a.replace else []),
                        tail=6, needed=False)
         try:
-            att = (json.loads(out3) or {}).get("key") or (json.loads(out3) or {}).get("attachment_key")
+            obj3 = json.loads(out3) or {}
         except Exception:
-            att = None
+            obj3 = {}
+        att = obj3.get("attachment_key") or obj3.get("key")
         extra["att"] = att or "失败"
+        if obj3.get("skipped"):
+            extra["att"] = "%s（已存在，%s）" % (att, obj3["skipped"])
         note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
         if not note.is_file():
             # 每篇都自动写一份项目备注（用户习惯在 Zotero 里看这条笔记）。内容是脚本
@@ -1061,18 +1056,21 @@ def cmd_deliver(a):
                             "--title", (a.label or W.name) + " 中英对照说明",
                             "--text-file", note], tail=4, needed=False)
             try:
-                extra["note"] = (json.loads(out4) or {}).get("key") or "已写"
+                extra["note"] = (json.loads(out4) or {}).get("note_key") or "已写"
             except Exception:
                 extra["note"] = "失败"
-        rc5, out5 = sh([PY, HERE / "zotero_api.py", "item", a.item_key], tail=0, needed=False)
-        extra["verify"] = "OK" if (rc5 == 0 and att) else "需回读确认"
-        if rc5 == 0:
-            try:
-                it = json.loads(out5)
-                ch = it.get("children") or it.get("attachments") or []
-                extra["verify"] = "%d 个子项" % len(ch) if isinstance(ch, list) else "OK"
-            except Exception:
-                pass
+        # 回读门禁：附件有 title、storage 文件非空、笔记有正文（规则 78）
+        rc5, out5 = sh([PY, HERE / "zotero_api.py", "verify", a.item_key], tail=0, needed=False)
+        try:
+            v = json.loads(out5 or "{}")
+        except Exception:
+            v = {}
+        if v.get("ok"):
+            extra["verify"] = "%d 附件 / %d 笔记，文件非空" % (len(v.get("attachments") or []),
+                                                         len(v.get("notes") or []))
+        else:
+            extra["verify"] = "需回读确认：%s" % ("；".join(v.get("problems") or []) or "回读失败")
+            print("[!] Zotero 回读未通过：%s" % extra["verify"])
     else:
         print("\n[post 5/5] Zotero：跳过（--item-key 可开启）")
 

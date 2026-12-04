@@ -44,6 +44,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 
 ZOTERO_DIR = os.environ.get("ZOTERO_DIR") or os.path.join(os.path.expanduser("~"), "Zotero")
 DB_PATH = os.path.join(ZOTERO_DIR, "zotero.sqlite")
@@ -149,8 +150,10 @@ def _local_get(path, timeout=15):
     return json.loads(body.decode("utf-8"))
 
 
-def _local_write(method, path, server_id, key, body=None, retry=True):
+def _local_write(method, path, server_id, key, body=None, retry=True, extra=None):
     headers = {"Zotero-Server-ID": server_id, "Zotero-API-Key": key}
+    if extra:
+        headers.update(extra)
     if isinstance(body, (dict, list)):
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -161,6 +164,12 @@ def _local_write(method, path, server_id, key, body=None, retry=True):
         headers["Zotero-API-Key"] = key
         status, hdrs, raw = _http(method, path, body=body, headers=headers)
     return status, hdrs, raw
+
+
+def _item_version(item_key):
+    """读条目当前 version（PATCH/DELETE 必带 If-Unmodified-Since-Version，否则 428）。"""
+    it = _local_get("%s/items/%s?format=json" % (_lib_prefix(item_key), item_key))
+    return (it.get("version") if isinstance(it, dict) else None), it
 
 
 # ─────────────────────────────── sqlite 兜底（Zotero 未运行时）───────────────────────────────
@@ -177,9 +186,28 @@ def _rw(timeout=20):
 
 
 def _ro():
+    """只读连接（Zotero 运行中也能读）。
+
+    2026-12-04 修的根因：旧实现只 `shutil.copyfile(DB_PATH)`，**不带 `-wal`**。
+    Zotero 10 的写操作先进 WAL，主库文件是旧的 → 新挂的附件/笔记在副本里根本不存在
+    （表现是「刚挂上去，回读却说没挂上」，甚至误判群组库只读）。
+    现在优先用 `file:...?mode=ro` URI 直连（只读不抢写锁，WAL 一并可见），
+    直连失败才退回「主库 + -wal + -shm 三个文件一起复制」。
+    """
+    try:
+        p = Path(DB_PATH).resolve().as_posix()
+        con = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=5)
+        con.row_factory = sqlite3.Row
+        con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        return con
+    except sqlite3.Error:
+        pass
     fd, path = tempfile.mkstemp(suffix=".sqlite", prefix="zot-")
     os.close(fd)
-    shutil.copyfile(DB_PATH, path)
+    for suffix in ("", "-wal", "-shm"):
+        src = DB_PATH + suffix
+        if os.path.isfile(src):
+            shutil.copyfile(src, path + suffix)
     con = sqlite3.connect(path)
     con.row_factory = sqlite3.Row
     return con
@@ -213,7 +241,11 @@ def search_items(query, limit=20):
                     "title": d.get("title"), "doi": d.get("DOI"),
                     "date": d.get("date"),
                 })
-            return [r for r in rows if r["key"]]
+            rows = [r for r in rows if r["key"]]
+            # `users/0/items` 只搜个人库；群组库的列表/搜索端点在本机返回空，
+            # 所以「搜不到」不等于「库里没有」——退回 sqlite 全库搜（规则 95）。
+            if rows:
+                return rows
         except ZoteroError:
             pass
     # sqlite 兜底
@@ -273,12 +305,69 @@ def _lib_prefix(item_key):
     return prefix
 
 
+def _children_sql(item_key):
+    """从 sqlite（只读）取子项：附件 + 笔记。
+
+    为什么需要（2026-12-04 实测）：Local API 的**列表类端点对群组文库返回空数组**
+    （`groups/<gid>/items`、`.../children` 都是 `[]`），但**单个条目 GET 正常**。
+    如果只信 `children`，群组库刚挂好的附件会被判「没挂上」，进而重复挂一遍。
+    """
+    out = []
+    con = _ro()
+    try:
+        r = con.execute("SELECT itemID FROM items WHERE key=?", (item_key,)).fetchone()
+        if not r:
+            return out
+        pid = r["itemID"]
+        # 注意：Zotero 10 的 itemAttachments **没有 filename / md5 列**，
+        # 文件名取自 `path`（`storage:xxx.pdf`），散列在 `storageHash`。
+        # 早期按 Web API 的字段名写 SQL，每次都抛 no such column，被 except 吞成空清单。
+        for row in con.execute(
+                "SELECT i.itemID, i.key, i.dateAdded, a.contentType, a.path, a.storageHash, a.linkMode "
+                "FROM items i JOIN itemAttachments a ON a.itemID=i.itemID "
+                "WHERE a.parentItemID=?", (pid,)):
+            fn = (row["path"] or "")
+            if ":" in fn:
+                fn = fn.split(":", 1)[1]
+            fn = os.path.basename(fn)
+            t = con.execute(
+                "SELECT v.value FROM itemData d JOIN itemDataValues v ON v.valueID=d.valueID "
+                "JOIN fields f ON f.fieldID=d.fieldID "
+                "WHERE d.itemID=? AND f.fieldName='title'", (row["itemID"],)).fetchone()
+            out.append({"data": {"key": row["key"], "itemType": "attachment",
+                                 "contentType": row["contentType"],
+                                 "filename": fn, "title": (t["value"] if t else fn),
+                                 "md5": row["storageHash"], "linkMode": row["linkMode"],
+                                 "dateAdded": row["dateAdded"]}})
+        for row in con.execute(
+                "SELECT i.key, n.title FROM itemNotes n JOIN items i ON i.itemID=n.itemID "
+                "WHERE n.parentItemID=?", (pid,)):
+            out.append({"data": {"key": row["key"], "itemType": "note",
+                                 "title": row["title"]}})
+    finally:
+        con.close()
+    return out
+
+
+def children_of(item_key):
+    """子项清单：Local API 优先，返回空（群组库列表端点已知返回 []）时退回 sqlite。"""
+    try:
+        got = _local_get("%s/items/%s/children?format=json" % (_lib_prefix(item_key), item_key))
+        if isinstance(got, list) and got:
+            return got
+    except ZoteroError:
+        pass
+    try:
+        return _children_sql(item_key)
+    except Exception:
+        return []
+
+
 def _get_item_local(key):
     """通过 Local API 取条目（含附件/笔记清单）。"""
     lib = _lib_prefix(key)
     it = _local_get("%s/items/%s?format=json" % (lib, key))
-    children = _local_get("%s/items/%s/children?format=json" % (lib, key))
-    return it, children
+    return it, children_of(key)
 
 
 def get_item(key):
@@ -295,7 +384,10 @@ def get_item(key):
                     out["attachments"].append({"key": cd.get("key"),
                                                "contentType": cd.get("contentType"),
                                                "filename": cd.get("filename"),
-                                               "title": cd.get("title")})
+                                               "title": cd.get("title"),
+                                               "md5": cd.get("md5"),
+                                               "linkMode": cd.get("linkMode"),
+                                               "dateAdded": cd.get("dateAdded")})
                 elif cd.get("itemType") == "note":
                     out["notes"].append({"key": cd.get("key"), "title": cd.get("title")})
             return out
@@ -383,7 +475,7 @@ def _attach_via_local_api(item_key, file_path, filename, title, replace):
     mtime = int(os.path.getmtime(file_path) * 1000)
     sid, key = _authorize()
 
-    # 定位目标附件（替换 / 空壳续传）或决定新建
+    # 定位目标附件（替换 / 空壳续传 / 完全相同则跳过）或决定新建
     target_key, old_md5 = None, None
     try:
         _, children = _get_item_local(item_key)
@@ -392,14 +484,25 @@ def _attach_via_local_api(item_key, file_path, filename, title, replace):
             if cd.get("itemType") == "attachment" and cd.get("filename") == filename:
                 if replace:
                     target_key, old_md5 = cd.get("key"), cd.get("md5")
+                    # 同名但内容不同 = 新一版成品 → 走替换（三阶段 If-Match），
+                    # 而不是再建一个附件。不这样的话，每重跑一次 deliver 就多一份十几 MB 的旧版。
                 elif not cd.get("md5"):
                     # 上次建了 attachment item 但上传没走完（例如响应解析失败）：
                     # 复用这个空壳继续上传，避免再建一个同名空附件。
                     target_key = cd.get("key")
+                elif cd.get("md5") == md5:
+                    # 同一个文件已经挂过（重跑 deliver）→ 直接跳过，保证幂等。
+                    # 群组库的 children 列表曾经恒为 []，导致每重跑一次就多一份 14MB 副本。
+                    return {"ok": True, "via": "local-api", "attachment_key": cd.get("key"),
+                            "parent": item_key, "title": cd.get("title") or filename,
+                            "skipped": "same-md5"}
+                else:
+                    # 同名、内容不同、且没显式 --replace：仍按「发布这一版」处理（替换）。
+                    target_key, old_md5 = cd.get("key"), cd.get("md5")
                 break
     except ZoteroError:
         pass
-    replacing = bool(replace and target_key and old_md5)
+    replacing = bool(target_key and old_md5)
 
     attach_key = target_key
     if not target_key:
@@ -578,6 +681,173 @@ def create_note(item_key, title, text):
         con.close()
 
 
+def delete_item(item_key, version=None):
+    """删除条目（附件 / 笔记 / 普通条目均可）。增删改查的「删」。
+
+    Zotero 10 的 DELETE 必须带 `If-Unmodified-Since-Version`，缺了返回 **428**
+    （早期误当成「权限不足 / 群组库只读」，其实是没带版本头）。
+    """
+    if not local_api_status()["ok"]:
+        raise ZoteroError("删除需要 Zotero 正在运行且已开启 Local API（不做 sqlite 直删，避免误删）")
+    sid, key = _authorize()
+    if version is None:
+        version, _ = _item_version(item_key)
+    if version is None:
+        raise ZoteroError("取不到条目 version，无法安全删除：%s" % item_key)
+    status, _hdrs, raw = _local_write(
+        "DELETE", "%s/items/%s" % (_lib_prefix(item_key), item_key), sid, key, body=None,
+        extra={"If-Unmodified-Since-Version": str(version)})
+    if status not in (200, 204):
+        raise ZoteroError("删除失败 HTTP %d：%s" % (status, raw[:300]))
+    return {"ok": True, "via": "local-api", "deleted": item_key, "library": _lib_prefix(item_key)}
+
+
+def update_item(item_key, fields=None, tags=None, version=None):
+    """更新条目字段（增删改查的「改」）。PATCH 需要版本头，否则 428。
+
+    fields 例：`{"title": "新标题"}`；tags 传字符串列表（整体替换）。
+    """
+    if not local_api_status()["ok"]:
+        raise ZoteroError("更新需要 Zotero 正在运行且已开启 Local API")
+    sid, key = _authorize()
+    if version is None:
+        version, _ = _item_version(item_key)
+    payload = dict(fields or {})
+    if tags is not None:
+        payload["tags"] = [{"tag": t} for t in tags if t]
+    if not payload:
+        raise ZoteroError("没有要更新的字段")
+    status, _hdrs, raw = _local_write(
+        "PATCH", "%s/items/%s" % (_lib_prefix(item_key), item_key), sid, key, body=payload,
+        extra={"If-Unmodified-Since-Version": str(version)})
+    if status not in (200, 204):
+        raise ZoteroError("更新失败 HTTP %d：%s" % (status, raw[:300]))
+    return {"ok": True, "via": "local-api", "updated": item_key, "fields": list(payload)}
+
+
+def verify_item(item_key):
+    """回读门禁：附件有 title、storage 文件存在且非空、笔记有正文。
+
+    只信「GET 成功」不够（规则 78）：要读到实际文件大小才算挂好。群组库的列表端点
+    返回空数组，子项清单走 `children_of()`（API → sqlite 兜底）。
+    """
+    d = get_item(item_key)
+    storage = os.path.join(os.path.dirname(_status()["db"]), "storage")
+    atts, notes, problems = [], [], []
+    for a in d.get("attachments") or []:
+        fn = a.get("filename") or ""
+        p = os.path.join(storage, a.get("key") or "", fn) if (a.get("key") and fn) else ""
+        size = os.path.getsize(p) if p and os.path.isfile(p) else 0
+        atts.append({"key": a.get("key"), "title": a.get("title"), "filename": fn,
+                     "bytes": size})
+        if not a.get("title"):
+            problems.append("附件 %s 缺 title" % a.get("key"))
+        # linked_url（网页快照 / PubMed entry）本来就没有本地文件，不算缺件（规则 100）
+        if size <= 0 and str(a.get("linkMode") or "").startswith("imported"):
+            problems.append("附件 %s 文件缺失或为空（%s）" % (a.get("key"), p or "无路径"))
+    for n in d.get("notes") or []:
+        try:
+            full = _local_get("%s/items/%s?format=json" % (_lib_prefix(item_key), n["key"]))
+            body = (full.get("data") or {}).get("note") or ""
+        except ZoteroError:
+            body = ""
+        notes.append({"key": n.get("key"), "title": n.get("title"), "chars": len(body)})
+        if len(body.strip()) < 20:
+            problems.append("笔记 %s 正文为空" % n.get("key"))
+    return {"ok": not problems, "key": item_key, "library": _lib_prefix(item_key),
+            "title": d.get("title"), "attachments": atts, "notes": notes,
+            "problems": problems}
+
+
+def dedupe_item(item_key, apply=False):
+    """清掉同一条目下**同名同类**的重复附件/笔记，每组只留最新一个。
+
+    为什么会有重复（2026-12-04 实测）：群组库的 `.../children` 恒返回空数组，
+    旧代码据此判断「没挂上」→ 每次重跑 deliver 都重新挂一份。DBY8C6LM 就这样堆了
+    5 份 14MB 的双语 PDF + 5 条同标题笔记。`--replace` 也失效（找不到旧附件可比 md5）。
+    """
+    d = get_item(item_key)
+    buckets, plan = {}, []
+    for a in d.get("attachments") or []:
+        buckets.setdefault(("att", a.get("filename") or a.get("key")), []).append(a)
+    for n in d.get("notes") or []:
+        buckets.setdefault(("note", n.get("title") or n.get("key")), []).append(n)
+    for (kind, _label), rows in buckets.items():
+        if len(rows) < 2:
+            continue
+        rows = sorted(rows, key=lambda r: (r.get("dateAdded") or "", r.get("key") or ""),
+                      reverse=True)
+        for r in rows[1:]:
+            plan.append({"kind": kind, "key": r.get("key"),
+                         "filename": r.get("filename"), "title": r.get("title")})
+    out = {"key": item_key, "library": _lib_prefix(item_key), "duplicates": plan,
+           "applied": []}
+    if apply:
+        for p in plan:
+            try:
+                delete_item(p["key"])
+                out["applied"].append(p["key"])
+            except ZoteroError as e:
+                out.setdefault("errors", []).append("%s: %s" % (p["key"], e))
+    return out
+
+
+def selftest(item_key):
+    """在该条目上跑一遍增→改→查→删（用的是临时笔记，跑完即删）。
+
+    为什么要有：这几个动作各自都带一个必填头/体（数组体、`If-Unmodified-Since-Version`），
+    缺了会伪装成「没有权限」。一条命令跑通四步，比读文档靠得住（规则 100）。
+    """
+    steps = []
+    nk = None
+    try:
+        n = create_note(item_key, "__zotero_api_selftest__", "第一版")
+        nk = n["note_key"]
+        steps.append({"step": "create", "ok": True, "key": nk})
+        u = update_item(nk, fields={"note": "<p>第二版</p>"})
+        steps.append({"step": "update", "ok": u["ok"]})
+        it = _local_get("%s/items/%s?format=json" % (_lib_prefix(item_key), nk))
+        body = (it.get("data") or {}).get("note") or ""
+        steps.append({"step": "read", "ok": "第二版" in body})
+        d = delete_item(nk)
+        steps.append({"step": "delete", "ok": d["ok"]})
+        nk = None
+        return {"ok": all(s["ok"] for s in steps), "key": item_key,
+                "library": _lib_prefix(item_key), "steps": steps}
+    except ZoteroError as e:
+        return {"ok": False, "key": item_key, "library": _lib_prefix(item_key),
+                "steps": steps, "error": str(e)}
+    finally:
+        if nk:
+            try:
+                delete_item(nk)
+            except ZoteroError:
+                pass
+
+
+def tidy_item(item_key, pdf_path="", title="", apply=True):
+    """一条命令把条目收拾干净：去重 → 用工作区成品覆盖同名附件 → 回读。
+
+    用法场景：同一个条目被重复 deliver 过（每次重渲染字节不同，旧代码会再挂一份），
+    或者群组库 `children` 返回空导致「挂了看不见」而反复重挂。
+    """
+    out = {"key": item_key, "library": _lib_prefix(item_key)}
+    out["dedupe"] = dedupe_item(item_key, apply=apply)
+    if pdf_path and os.path.isfile(pdf_path):
+        keep_title = title
+        if not keep_title:
+            for a in (get_item(item_key).get("attachments") or []):
+                if a.get("filename") == os.path.basename(pdf_path) and a.get("title"):
+                    keep_title = a["title"]
+                    break
+        try:
+            out["attach"] = attach_file(item_key, pdf_path, title=keep_title, replace=True)
+        except ZoteroError as e:
+            out["attach"] = {"ok": False, "error": str(e)}
+    out["verify"] = verify_item(item_key)
+    return out
+
+
 def _wrap_note(body):
     return '<div class="zotero-note znv1">%s</div>' % body
 
@@ -650,6 +920,17 @@ def main():
     p = sub.add_parser("attach"); p.add_argument("key"); p.add_argument("file")
     p.add_argument("--title"); p.add_argument("--filename"); p.add_argument("--replace", action="store_true")
     p = sub.add_parser("note"); p.add_argument("key"); p.add_argument("--title"); p.add_argument("--text-file")
+    p = sub.add_parser("children"); p.add_argument("key")
+    p = sub.add_parser("verify"); p.add_argument("key")
+    p = sub.add_parser("delete"); p.add_argument("key")
+    p = sub.add_parser("dedupe"); p.add_argument("key"); p.add_argument("--apply", action="store_true")
+    p = sub.add_parser("selftest"); p.add_argument("key")
+    p = sub.add_parser("tidy"); p.add_argument("key")
+    p.add_argument("--pdf", default=""); p.add_argument("--title", default="")
+    p = sub.add_parser("update"); p.add_argument("key")
+    p.add_argument("--field", action="append", default=[], metavar="NAME=VALUE",
+                   help="要改的字段，可重复，如 --field title=新标题")
+    p.add_argument("--tag", action="append", default=[], help="整组替换标签，可重复")
 
     a = ap.parse_args()
     try:
@@ -669,6 +950,30 @@ def main():
         if a.cmd == "note":
             body = open(a.text_file, encoding="utf-8").read() if a.text_file else sys.stdin.read()
             print(json.dumps(create_note(a.key, a.title or "", body), ensure_ascii=False, indent=2)); return 0
+        if a.cmd == "children":
+            print(json.dumps(children_of(a.key), ensure_ascii=False, indent=2)); return 0
+        if a.cmd == "verify":
+            r = verify_item(a.key)
+            print(json.dumps(r, ensure_ascii=False, indent=2)); return 0 if r["ok"] else 1
+        if a.cmd == "delete":
+            print(json.dumps(delete_item(a.key), ensure_ascii=False, indent=2)); return 0
+        if a.cmd == "tidy":
+            print(json.dumps(tidy_item(a.key, a.pdf, a.title), ensure_ascii=False, indent=2)); return 0
+        if a.cmd == "selftest":
+            r = selftest(a.key)
+            print(json.dumps(r, ensure_ascii=False, indent=2)); return 0 if r["ok"] else 1
+        if a.cmd == "dedupe":
+            print(json.dumps(dedupe_item(a.key, apply=a.apply), ensure_ascii=False, indent=2)); return 0
+        if a.cmd == "update":
+            fields = {}
+            for kv in a.field:
+                if "=" not in kv:
+                    raise ZoteroError("--field 需要 NAME=VALUE：%s" % kv)
+                k, v = kv.split("=", 1)
+                fields[k.strip()] = v
+            print(json.dumps(update_item(a.key, fields=fields,
+                                         tags=(a.tag if a.tag else None)),
+                             ensure_ascii=False, indent=2)); return 0
     except ZoteroError as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False, indent=2))
         return 1

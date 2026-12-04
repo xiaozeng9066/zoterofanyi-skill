@@ -249,7 +249,13 @@ $MIDDLE = (Get-ChildItem "$W\work\mineru" -Recurse -Filter "*_middle.json" | Sel
 #      $PY "$S\zotero_api.py" status                    # 探测 Local API / sqlite / bridge 可用性
 #      $PY "$S\zotero_api.py" attach <条目key> <pdf> --title <显示名> [--replace]
 #      $PY "$S\zotero_api.py" note <条目key> --title <标题> --text-file <备注.md>
-#      $PY "$S\zotero_api.py" item <条目key> / search <关键词>   # 回读验证
+#      $PY "$S\zotero_api.py" item|children|verify <条目key>  # 查（verify 是交付门禁）
+#      $PY "$S\zotero_api.py" update <条目key> --field title=<新值> [--tag x]   # 改
+#      $PY "$S\zotero_api.py" delete <条目key>                    # 删
+#      $PY "$S\zotero_api.py" dedupe <条目key> [--apply]          # 清同名重复附件/笔记
+#      $PY "$S\zotero_api.py" tidy   <条目key> --pdf <成品.pdf>   # 去重+覆盖+回读（推荐）
+#      $PY "$S\zotero_api.py" selftest <条目key>                  # 增改查删四步连通性自检
+#    个人库与群组库（groups/<groupID>）**都支持增删改查**；库前缀自动解析（规则 95/100）。
 #    注意：子命令直接跟脚本名，**没有 cli 层**；$S 已是 scripts 目录，不要再拼一层 scripts\。
 #    写入路径（自动降级，无需人工干预）：
 #      a) **Zotero 10 官方 Local API**（首选，Zotero 开着也能写）：localhost:23119/api/，
@@ -378,7 +384,9 @@ $PY = "$HOME\.dsh\runtimes\zb-translate\venv\Scripts\python.exe"
 ## 交付门槛（不得跳过）
 
 - `regression_check.py` 全绿；任何 FAIL 必须处理或**明确列入验收报告**；
-- **Zotero 回读门禁**：`mcp__zotero__verify_item(item_key=...)` 必须 `ok: true`
+- **Zotero 回读门禁**：`zotero_api.py verify <item_key>` 必须 `ok: true`
+  （附件有 `title` 字段、storage 文件字节数 > 0、笔记正文非空）；个人库与**群组库同样适用**
+  （群组库的 `children` 端点恒返回 `[]`，`verify` 会自动退回 sqlite 读真值，规则 95/100）。
   （每个附件都有 `title` 字段、storage 文件存在且非空、笔记有标题与正文）；
 - **交付时必须在对话里直接报本篇的用时 / token / 费用**（用户 2026-10-18 明确要求，不等追问）：
   **统一用 `usage_report.py` 口径**（跨客户端通用），跑
@@ -500,15 +508,22 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
      Always Allow 的 32 字符 key 可持久化复用（按 server_id 分区存 `~/.workbuddy/zotero_local_key.json`）；
      否则一次性，收到 `401` 就重新授权。
   3. 每次写带 `Zotero-API-Key` 头；写请求缺 `Zotero-Server-ID` 返回 `428`。
-  4. **替换已有附件** = 三阶段上传：`POST /users/0/items/<key>/file?md5=&filename=&filesize=&mtime=`（`If-Match: <旧md5>` 触发替换）
-     → `POST /api/local/uploads/<uploadKey>` 传字节 → `POST .../file?upload=<uploadKey>` 登记（`204`）。
-     新增附件则先 `POST /users/0/items` 建 attachment item，再 `If-None-Match: *` 上传。
+  4. **替换已有附件** = 三阶段上传：`POST /<lib>/items/<key>/file`（`md5/filename/filesize/mtime` 放
+     form body，`If-Match: <旧md5>` 触发替换）→ 上传字节 → `POST .../file`（`upload=<uploadKey>`）
+     登记（`204`）。新增附件则先 `POST /<lib>/items` 建 attachment item（**体必须是数组**），
+     再 `If-None-Match: *` 上传。
+  5. **`<lib>` = `users/0` 或 `groups/<groupID>`**，按条目所属库解析（`_lib_prefix()`）。
+     **群组库同样支持增删改查**（v2.32 纠正 v2.30 的误判，详见规则 95 / 100）：
+     用 `users/0` 访问群组条目会 404；`.../children` 与列表端点对群组库恒返回 `[]`，
+     所以子项清单要退回 sqlite（带 WAL）读，不能用空数组当「没挂上」。
+- **五个子命令覆盖增删改查**：`attach`（增附件）/ `note`（增笔记）/ `item|children|verify`（查）/
+  `update --field`（改）/ `delete`（删）/ `dedupe --apply`（清同名重复）。
 - **兜底：sqlite 直写**（Zotero 未运行时）；锁库时给出「勾 Local API 或退 Zotero」的明确指引。
 - **已弃用：DSH Zotero Bridge 插件**（`scripts/zotero_bridge/`）。原因：Zotero 7+ 会**主动禁用**
   「自己出现在 profile/extensions 目录里」的插件（必须 UI「Install Add-on From File」），
   且 `strict_max_version` 一越界（升 Zotero 10）就被 `appDisabled`。Local API 是官方路线，不再维护插件。
 - **自检**：`$PY "$S\zotero_api.py" status` → `local_api.ok:true` 才走 Local API；
-  `cli item <条目key>` 回读附件/笔记确认挂好。
+  挂完跑 `verify <条目key>`，`ok:true` 才算挂好（附件有 title + storage 字节数 > 0 + 笔记正文非空）。
 
 ## 2026-10 新增：Nature / IJO 双栏版式的 6 类特例（Jia 2017，7 页，实测）
 
@@ -1171,12 +1186,19 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
     未做句级校对）并写入 Zotero 笔记。要改内容就改该模板，不要在对话里重写一遍——
     那是一次完整上下文往返，换来的只是同一批数字。
 
-95. **Zotero 群组文库对 Local API 只读，必须先解析库前缀并显式降级**（v2.30，两篇实测）：
-    条目可能在 `libraryID>1` 的群组库（API 路径 `groups/<groupID>`，注意 **groupID ≠ libraryID**，
-    本机 libraryID=5 → groups/5395376）。用 `users/0` 一律 404；对群组库发写请求会挂到超时。
-    落地：`zotero_api._lib_prefix()` 从 `groups` 表解析；群组库条目走
-    「本地交付 + 打印手工挂回指引 + 生成说明笔记」，摘要里写 `需手工（群组库只读）`，
-    不许报成「已挂回」。
+95. **群组文库的增删改查全部可用；「只读」是三个假象叠加造成的误判**（v2.30 曾误判，v2.32 纠正）：
+    条目在 `libraryID>1` 的群组库时，API 路径是 `groups/<groupID>`（注意 **groupID ≠ libraryID**，
+    本机 libraryID=5 → groups/5395376）。当时看到「写请求 20s 无响应 / 回读说没挂上」就下了
+    「Local API 对群组库只读」的结论，**是错的**。2026-12-04 逐项复测，三个真原因：
+    - ① 用 `users/0` 取群组条目必然 404 → 必须先 `_lib_prefix()` 解析到 `groups/<gid>`。
+    - ② **POST 体必须是 JSON 数组**（`[{...}]`）。传单个对象返回 `400 Uploaded data must be a
+      JSON array`——这条错误被当成「写不进去」，其实只是格式。
+    - ③ `GET .../items` 与 `GET .../items/<key>/children` 对群组库**恒返回 `[]`**（单条目 GET 正常）。
+      于是「明明挂上了」在回读里看不见 → 判定失败 → 重挂 → 一个条目堆了 5 份 14MB 副本。
+    落地（v2.32）：`children_of()` = API 优先、空则读 sqlite；`attach` 按文件名 + md5 幂等，
+    同名不同内容走三阶段替换；`verify` 读**真实文件字节数**；`pipeline.deliver` 不再降级，
+    群组库与个人库走同一条路，摘要标注「群组文库 / 我的文库」。
+    判据：`zotero_api.py verify <key>` 返回 `ok:true`，且两个库的条目都出现「1 份原文 + 1 份双语」。
 
 96. **不要用临时脚本改 `chunk_*/trans_*/bilingual.json`，要改就改脚本并留回归案例**（v2.30 血泪）：
     本轮为了清掉「`en` 为空的图注条目」，用行内脚本按 `en` 为空过滤了 trans 文件，
@@ -1207,6 +1229,31 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
     本轮 `build_memory` 把机构地址、缩略语表、方法学长句一并收成「整句模式」，
     24 条里 22 条必须清除。判据：`reason` 非空且不含具体研究内容（机构名/队列名/检索式）才收；
     `wrong/right` 只放合成示例。词级纠正（`term_fixes`）不受此限，它本来就是最小片段。
+
+100. **Zotero 的「增删改查」四个动作各有必带的头/体，缺一个就伪装成「没权限」**（v2.32，逐项实测）：
+     与群组库无关，个人库同样适用；四条全部在 `scripts/zotero_api.py` 里封好：
+     | 动作 | 命令 | 必带 | 缺了会怎样 |
+     |---|---|---|---|
+     | 增（附件） | `attach <key> <pdf> [--title] [--replace]` | 数组体 + 三阶段 `file` 上传 | 对象体 → `400 must be a JSON array` |
+     | 增（笔记） | `note <key> --title <t> --text-file <md>` | 数组体；note 无 title 字段 | 传 title → 200 + `failed`（假成功） |
+     | 查 | `item <key>` / `children <key>` / `verify <key>` | 群组库列表端点为 `[]` | 只信 children → 误判「没挂上」 |
+     | 改 | `update <key> --field title=... [--tag x]` | `If-Unmodified-Since-Version` | 缺 → `428` |
+     | 删 | `delete <key>` | `If-Unmodified-Since-Version` | 缺 → `428`；别删库，走 API |
+     | 去重 | `dedupe <key> [--apply]` | — | 不清会越积越多（同名同大小） |
+     | 收拾 | `tidy <key> --pdf <成品>` | — | 去重 + 覆盖同名附件 + 回读，一条命令到位 |
+     | 自检 | `selftest <key>` | — | 增改查删四步跑一遍，两库各测一次 |
+     - **重复的真正来源是「重渲染」不是「群组库」**：同一篇每跑一次 `deliver` 都会重新渲染，
+       字节不同 → md5 不同 → 旧逻辑无 `--replace` 就再挂一份。实测 10 篇里有 8 篇个人库条目
+       各积了 3–5 份（个人库 `children` 是好的，照样重复）。现在同名不同内容**自动替换**，
+       同 md5 直接 `skipped`；`tidy` 兜底清理历史遗留。
+     - **sqlite 读取必须带 WAL**：旧 `_ro()` 只 `copyfile(zotero.sqlite)`，Zotero 10 的写操作先进
+       WAL，副本里看不到刚挂的附件/笔记（这是「挂上了却回读不到」的第二个来源）。现在优先
+       `file:...?mode=ro` URI 直连，失败才「主库 + `-wal` + `-shm` 三件一起复制」。
+     - **Zotero 10 的 `itemAttachments` 没有 `filename` / `md5` 列**：文件名在 `path`
+       （`storage:xxx.pdf`），散列在 `storageHash`。按 Web API 字段名写 SQL 会 `no such column`，
+       被 `except` 吞成空清单——**任何「查询为空」的兜底都要先确认是真的空，还是 SQL 报错被吞**。
+     - 判据：`verify` 的 `ok:true` 必须建立在「附件有 title + storage 文件字节数 > 0 + 笔记正文 > 20 字」
+       三件事上；`dedupe` 之后同一条目只该剩 1 份原文 + 1 份双语 + 1 条说明笔记。
 
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）
 
