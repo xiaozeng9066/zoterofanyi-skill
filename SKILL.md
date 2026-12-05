@@ -1384,6 +1384,24 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
      - 顺带一条：全局统一（一词多译、栏目名、体例）**放在合并之后做一次**，不要指望 19 个审校包各自改齐
        ——它们互相看不见对方的分块，实测 13 个「R's Souls' Tip」标题出现 3 种译法。
 
+108. **机检有两套口径：`check` 阶段（修订前）与成品（修订后）；报出的 FAIL 先分清是哪一套**（v2.36.2）
+     第 2 章交付时报 `rules FAIL 2 / WARN 18`，实际拿 `bilingual_final.json` 重跑是 0 FAIL。
+     根因：`qa.py` / `rules_check.py` 在 `check` 阶段跑，扫的是 `work/bilingual.json`（合并后、**应用 fix 之前**）；
+     `pipeline.py finish` 只跑 Gate 2 / 渲染 / 回归，**不重跑 qa 与 rules**，所以 `reports/*.json`
+     里的命中数是"修订前快照"。这些 FAIL 可能已被 29 条 fix 修掉了，也可能原文就那样（假阳性）。
+     - 判据：想知道"成品到底还有没有这条问题"，必须对 `work/bilingual_final.json` 单独跑一遍
+       `rules_check.py` / `qa.py`，不要直接引用 deliver 打印的数字。
+     - 另外 `metrics.py` 的 `_count_qa_rule` 只认 `issues` / `results`，而 `rules_check.py` 写的是 `findings`
+       → `rule_fail` / `rule_warn` 恒为 0，跨篇对比里看起来"一条规则问题都没有"。已补 `findings` 分支；
+       重采后 ch02 = 0/23、ch03 = 0/37，与报告一致。
+     - **也是同一天抓到的三处判据本身错**（不是译文错）：
+       · `CAUSAL_EN` 只有 `cause[sd]?`，漏了 `causing`——原文 "causing the real bridge to be closed down"
+         自带因果，译成「于是桥梁被关闭」反被判「相关提升为因果」；
+       · `NEG_EN` 把习语 `more often than not` 里的 not 当否定——正译是「多数情况下」；
+       · `HEDGE_ZH` 没有「大多」——`tend to be linear models` → 「大多是线性模型」被判限定词丢失。
+     教训：**报 FAIL 的方向永远是先怀疑尺子**（规则 18/23/24 的老话），但这次是「尺子没错位、是尺子缺齿」，
+     补齿比逐条人工裁决便宜得多；补完必须跑黄金集 16/16，确认没把真问题一起放过。
+
 
 
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）

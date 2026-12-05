@@ -26,7 +26,9 @@ ASSOC_EN = re.compile(
     r"\b(associated with|correlated with|correlation|is related to|relationship between"
     r"|linked to|predict(s|ed)?|association)\b", re.I)
 CAUSAL_EN = re.compile(
-    r"\b(cause[sd]?|causal|lead(s|ing)? to|result(s|ing)? in|effect of|impact of"
+    # cause/causes/caused/**causing** 都要算：DSUR 第2章 "causing the real bridge to be
+    # closed down" 是原文自带的因果，漏了 causing 会把忠实译文判成「相关提升为因果」（v2.36.2）。
+    r"\b(caus(?:e[sd]?|ing)|causal|lead(s|ing)? to|result(s|ing)? in|effect of|impact of"
     r"|influence[sd]?|increase[sd]?|reduce[sd]?|determinant)\b", re.I)
 # 「决定因素」「决定性因素」是 determinants 的名词短语，不是因果动词
 CAUSAL_NOISE = re.compile(r"决定性?因素?|决定作用")
@@ -43,9 +45,12 @@ HEDGE_NOISE = re.compile(r"plausibl[ey]\s+(ranges?|values?|measurements?|estimat
                          # "appeared in JAMA" 是「发表于」，不是「似乎」；同理 "appears in the table"
                          r"|appear(?:ed|s|ing)?\s+in\b", re.I)
 HEDGE_ZH = ["不应", "不宜", "不可", "可能", "或许", "也许", "似乎", "提示", "倾向于", "有望", "未必", "表面上", "大致", "能否",
-            "通常", "常常", "一般", "典型", "往往", "大体", "多半", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
+            "通常", "常常", "一般", "典型", "往往", "大体", "多半", "大多", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
 # 这些不是否定：whether or not / Yes or No / yes-no
 NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no"
+                        # "more often than not" = 多数情况下、"as often as not" = 往往：
+                        # 习语里的 not 不表示否定，译成「但多数情况下」是对的（DSUR p17-1 实测假 FAIL）。
+                        r"|more\s+often\s+than\s+not|as\s+often\s+as\s+not"
                         # "wearing no shoes and light clothing" 是测量规范（脱鞋、着轻衣），
                         # 中文写成「脱鞋」没有否定字面，不该判成译文丢了否定。
                         r"|(?:wearing|with)\s+no\s+(?:shoes?|footwear|clothes|clothing|socks)", re.I)

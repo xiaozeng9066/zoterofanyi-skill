@@ -80,6 +80,11 @@ def _count_qa_rule(path):
     if not issues and isinstance(d.get("results"), list):
         for res in d["results"]:
             issues += (res.get("issues") or [])
+    # rules_check.py 写的是 findings（rule/level/id/msg/evidence），不是 issues。
+    # 漏这个键会让 rule_fail / rule_warn 恒为 0，跨篇对比里看起来像「一条规则问题都没有」
+    # （v2.36.2 实测：ch02 明明 R3.1 11 条 WARN，metrics 却记 0）。
+    if not issues and isinstance(d.get("findings"), list):
+        issues = d["findings"]
     for x in issues:
         if isinstance(x, dict):
             lv = str(x.get("level", "")).upper()

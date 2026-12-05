@@ -8,6 +8,23 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.36.2 — 2026-12-05 · 机检尺子补齿：三处假 FAIL + 度量恒为 0（规则 108）
+
+- 收尾复核时发现第 2 章报的 `rules FAIL 2` 是**假阳性**，逐条定位到三处判据缺齿（都发生在真实书稿的常见英语里）：
+  · `CAUSAL_EN` 只写了 `cause[sd]?`，漏 `causing`——原书 "causing the real bridge to be closed down"
+    本身就是因果句，译成「于是现实中的桥梁被关闭」却被判「相关性提升为因果」；
+  · `NEG_EN` 把习语 **more often than not** 当否定词——正确译法是「多数情况下」（DSUR p17-1）；
+  · `HEDGE_ZH` 没有「大多」——`tend to be linear models` → 「大多是线性模型」被判限定词丢失（DSUR p4-2）。
+- 补齿后对两章 `bilingual_final.json` 重跑：**ch02 0 FAIL / 23 WARN，ch03 0 FAIL / 33 WARN**；
+  黄金测试集 **16/16 PASS**（确认没把真问题一起放过）。第 2 章随之重跑 `finish`（59 页 / 3.03 MB）并覆盖挂回
+  `TE5XBTVH`，`verify` 回读 `ok:true / problems:[]`，三章附件并列齐全。
+- 顺带修 `metrics.py`：`_count_qa_rule` 只认 `issues` / `results`，不认 `rules_check.py` 实际写的 `findings`，
+  导致 `rule_fail` / `rule_warn` **恒为 0**，跨篇对比里看着像一条规则问题都没有。补 `findings` 分支后
+  重采：ch02 = 0/23、ch03 = 0/37，与报告一致（此前 ch03 也一直是 0/0）。
+- 新增规则 108 把口径说清：`qa`/`rules` 在 `check` 阶段扫的是**修订前**的 `bilingual.json`，
+  `finish` 不重跑这两项，所以 `reports/*.json` 是快照而非成品状态；要判断成品有无某问题，
+  必须对 `bilingual_final.json` 单独重跑，不能直接引 deliver 打印的数字。
+
 ## v2.36.1 — 2026-12-05 · 同批返工：数据行不能只改判、必须删（规则 104 补 / 107 新增）
 
 - v2.36 交付后复看样张发现：表 3.6 的表格图下面又抄了一遍同样的 10 行数据，每条还带一个「原文 p.30」。
