@@ -31,6 +31,42 @@ TERM = re.compile(r"[.!?:;。！？：；\"”’)]\s*$")
 REF_LIKE = re.compile(r"^(?:\d{1,3}\.\s|[A-Z][^.]{0,60}\(\d{4})")
 
 
+def looks_code(en):
+    """no_translate 的合法用途不止参考文献：整章讲 R/Stata 的书会把几十行代码钉住不译。
+    这类块既不是文献条目也不是附录，I-参考文献区 不该报它们。
+    判据取「多条弱证据累加」，单条证据太弱的（例如正文里出现一个函数名）不成立。"""
+    t = (en or "").strip()
+    if not t:
+        return False
+    score = 0
+    if "<-" in t or re.search(r"\$[A-Za-z_]", t):
+        score += 2
+    if re.match(r"^[A-Za-z_.][\w.$]*$", t):
+        score += 2                       # 整块就一个对象名（`metallica`、`job`）
+    if re.match(r"^[A-Za-z_.][\w.$]*\s*=", t):
+        score += 1                       # R 里也用 `=` 赋值（read.csv(...) 之前那行）
+    if re.match(r"^(?:>|\[1\]|\[\[\d+\]\]|\[\d+,\])", t):
+        score += 2
+    if len(re.findall(r"\w+\(", t)) >= 2:
+        score += 2
+    elif re.search(r"\w+\(", t):
+        score += 1
+    if "::" in t:
+        score += 1
+    if re.match(r"^\?[A-Za-z_.]", t):
+        score += 2                       # `?function` 这种帮助语法
+    if re.match(r"^[A-Za-z_.][\w.$]*\(.*\)$", t, re.S):
+        score += 2                       # 整块就是一句函数调用（参数里带逗号空格也认）
+    toks = t.split()
+    if len(toks) <= 6 and not re.search(r"[.!?:;。！？：；]\s*$", t):
+        score += 1                       # 短行且不以句末标点收尾（')' 收尾的 setwd(...) 也算）
+        if len(toks) <= 4:
+            score += 1                   # 四词以内、无句末标点：`Name Age` 这类表头/标识符
+    if toks and sum(1 for x in toks if re.search(r"\d", x)) / len(toks) >= 0.4:
+        score += 2                       # 数据框输出行
+    return score >= 2
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("doc")
@@ -100,8 +136,14 @@ def main():
 
         # 只有"图注/表注形态"（Table 1 <大写开头短句> 或 Fig. 1. …）才判为图注混入正文；
         # 正文里正常的 "Table 1 summarizes …" / "Fig. 2 shows …" 不是问题。
-        CAP_LIKE = re.match(r"^(◂)?\s*(?:(?:Fig\.|Figure)\s*[A-Z]?\d+\.?|Table\s*[A-Z]?\d+)\s*"
-                            r"(?:[A-Z][a-z]+\s*){0,4}[:.]", en)
+        # 2026-12-05 修：旧判据 `\d+\.?` 在 `Figure 2.2 illustrates …` 上只消费到 "Figure 2."，
+        # 把第二个小数点当成图注句点 → 任何以 "Figure N.N" 开头的正文长段都被判 BLOCK
+        # （DSUR 第 2 章 p3-1 / p11-2 两处假 FAIL）。
+        # 新判据是两个分支，共同点：**编号后面必须紧跟"标点 + 大写起首"或"大写起首的短句"**，
+        # 因此"编号 + 小写动词"（illustrates / shows / compares…）一律归正文。
+        _NUM = r"[A-Z]?\d+(?:\.\d+)*"
+        CAP_LIKE = (re.match(r"^(◂)?\s*(?:Fig\.|Figure|Table)\s*%s(?=\s*[:.]\s*[A-Z])" % _NUM, en)
+                    or re.match(r"^(◂)?\s*(?:Fig\.|Figure|Table)\s*%s\s+(?:[A-Z][a-z]+\s*){1,4}[:.]" % _NUM, en))
         if b["kind"] == "para" and CAP_LIKE and len(en) > 400:
             add("BLOCK", "D-图注混入正文", bid, "长正文块以 Fig./Table 开头：图注被并进正文段（应挂回图块）")
         if b["kind"] == "para" and HEAD_FRAG.match(en):
@@ -121,6 +163,16 @@ def main():
                 if en[:1].islower() and last_para is not None:
                     prev = last_para
                     pp, cp = prev.get("pages") or [], b.get("pages") or []
+                    # 2026-12-05 修：R 代码/函数名清单不是散文，前一块没有句末标点是常态
+                    # （DSUR 第 3 章 p52-6 "foreign Rcmdr" + p52-8 "as.Date() as.matrix() …"，
+                    # 两条都是清单，被 H-续句 误判为跨页断句）。
+                    # 判据：任一侧含 `() ` 形态 ≥2 处、或含 `<-` / `[1]` 这类代码记号 → 跳过。
+                    _codey = sum(1 for t in ((prev.get("en") or ""), en)
+                                 if len(re.findall(r"\w+\(\)", t)) >= 2
+                                 or re.search(r"(?:<-|\[\d+\]|^\s*\[)", t))
+                    if _codey:
+                        last_para = b
+                        continue
                     if pp and cp and cp[0] - pp[-1] <= 1 and not TERM.search((prev.get("en") or "").rstrip()):
                         add("BLOCK", "H-续句未合并", bid,
                             f"疑似上一页段落的下半句未合并（前块 {prev['id']} 无终止标点）")
@@ -163,10 +215,12 @@ def main():
             add("WARN", "J-标题", "doc", f"heading 只有 {len(heads)} 个，可能是标题被当成正文")
         nt = [b for b in blocks if b.get("no_translate")]
         if nt:
-                    # 参考文献是"整块多条目"时（arXiv/Ann. Statist. 版式），不逐条匹配，只要块内出现 ≥2 个 (年份) 就算合规
+            # 参考文献是"整块多条目"时（arXiv/Ann. Statist. 版式），不逐条匹配，只要块内出现 ≥2 个 (年份) 就算合规
+            # 代码块（DSUR 这类编程章节）也是合法的 no_translate，同样排除
             bad = [b["id"] for b in nt if b["kind"] == "para"
                    and not REF_LIKE.search(b.get("en") or "")
-                   and len(re.findall(r"\(\d{4}[a-z]?\)", b.get("en") or "")) < 2]
+                   and len(re.findall(r"\(\d{4}[a-z]?\)", b.get("en") or "")) < 2
+                   and not looks_code(b.get("en") or "")]
             if bad:
                 add("WARN", "I-参考文献区", "doc",
                     f"标了 no_translate 但不像参考文献条目：{bad[:5]}（附录可能被误标）")
@@ -179,9 +233,23 @@ def main():
             add("WARN", "G-跳过", "pdf", "没有 PyMuPDF，跳过渲染检查")
         else:
             d = pymupdf.open(a.pdf)
-            blank = [i + 1 for i, p in enumerate(d) if len(p.get_text().strip()) < 80 and not p.get_images()]
+            # 两级判据（v2.36）：真·空白页（无图、几乎无字）是 BLOCK —— 一定是渲染溢出丢内容；
+            # 只有 1–2 行的「残页」是 WARN —— 图表强制独占一页时，正文尾巴被挤到前一页末尾，
+            # 内容没丢、只是浪费半页纸。混成一级会把「有字但很少」判成空白，掩盖真正的内容丢失。
+            blank, stub = [], []
+            for i, p in enumerate(d):
+                n = len(p.get_text().strip())
+                if p.get_images():
+                    continue
+                if n < 25:
+                    blank.append(i + 1)
+                elif n < 80:
+                    stub.append(i + 1)
             if blank:
-                add("BLOCK", "G-空白页", "pdf", f"空白页：{blank}（多半是图太高被 Chromium 挤出页面）")
+                add("BLOCK", "G-空白页", "pdf", f"空白页：{blank}（整页无内容，多半是图太高被挤出页面）")
+            if stub:
+                add("WARN", "G-残页", "pdf",
+                    f"残页（仅 1–2 行）：{stub}（图表独占页时正文尾巴被挤到前一页，内容未丢）")
             n_img = sum(len(p.get_images()) for p in d)
             if n_img < len(figs):
                 add("BLOCK", "G-图片数", "pdf", f"PDF 里只有 {n_img} 张图，但区域块有 {len(figs)} 个")

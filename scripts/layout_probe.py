@@ -188,7 +188,10 @@ def main():
     # 判据从严，宁可漏：短（≤90 字符）、无终止标点、无上标/逗号作者形态、不以 Fig/Table 开头、
     # 后一块是长正文段。误判的代价是把正文当真标题（排版变粗体、R3.1 不再提示），所以只认这几条。
     for i, b in enumerate(kept):
-        if b.get("kind") != "para":
+        if b.get("kind") != "para" or b.get("no_translate"):
+            # no_translate 是「已判定不该译」的块（参考文献条目、代码行）。
+            # 代码行天生短、无句末标点、首字母大写（`Name Age`、`Object<-function`），
+            # 完全符合下面这几条判据 —— 必须先排除，否则刚钉住的代码会被提成小节标题。
             continue
         e = norm(b.get("en"))
         if not e or len(e) > 90 or TERM_MIN.search(e) or not e[0].isupper():
@@ -213,7 +216,9 @@ def main():
     i = 0
     while i < len(kept) - 1:
         b = kept[i]
-        if b.get("kind") == "para" and b.get("en") and not TERM_MIN.search(b["en"].rstrip()):
+        # 代码块不会「下句续到下一页」：把散文吸进 no_translate 块会让整段正文漏译
+        if b.get("kind") == "para" and b.get("en") and not b.get("no_translate") \
+                and not TERM_MIN.search(b["en"].rstrip()):
             j, gap, blocked = i + 1, 0, False
             while j < len(kept) and gap <= 8:
                 nb = kept[j]

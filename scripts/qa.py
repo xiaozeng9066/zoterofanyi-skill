@@ -148,6 +148,12 @@ def covered_by_equiv(num, en, zh):
             return True
     # 数量级写法：先看这个数字后面是否紧跟 billion/million（英文侧），再折算比对
     m_mag = re.search(re.escape(tok) + r"\s*(billion|bn|million|mn|thousand|k)\b", en, re.I)
+    if not m_mag:
+        # 2026-12-05 修：量级词可能**只跟在最后一个数字后面**——
+        # "between 16 and 18 million" 里的 16 同样是百万量级，中文写「1600 万」是对的。
+        # 旧判据只认 `16 million` 紧邻形态，于是 DSUR 第 2 章 p14-0 的 16 被报成数字丢失。
+        m_mag = re.search(re.escape(tok) + r"\s*(?:and|or|to|through|[–\-~])\s*\d+(?:\.\d+)?\s*"
+                          r"(billion|bn|million|mn|thousand|k)\b", en, re.I)
     if m_mag:
         scaled = val * MAG_EN[m_mag.group(1).lower()]
         for v in mag_values(zh):

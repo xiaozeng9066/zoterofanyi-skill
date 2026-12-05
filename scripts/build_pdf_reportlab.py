@@ -104,15 +104,19 @@ def make_styles():
         "h_cjk": ParagraphStyle("h_cjk", fontName=CJK, fontSize=12, leading=16,
                                 spaceBefore=10, spaceAfter=4, textColor=HexColor("#111")),
         "en": ParagraphStyle("en", fontName="Helvetica", fontSize=10, leading=14.5,
-                             alignment=TA_JUSTIFY, spaceAfter=2),
+                             alignment=TA_JUSTIFY, spaceAfter=2,
+                             allowWidows=0, allowOrphans=0),
         "en_cjk": ParagraphStyle("en_cjk", fontName=CJK, fontSize=10, leading=15,
-                                 alignment=TA_JUSTIFY, spaceAfter=2),
+                                 alignment=TA_JUSTIFY, spaceAfter=2,
+                                 allowWidows=0, allowOrphans=0),
         "zh": ParagraphStyle("zh", fontName=CJK, fontSize=10.5, leading=16,
                              alignment=TA_JUSTIFY, spaceAfter=6,
-                             textColor=HexColor("#1a1a1a")),
+                             textColor=HexColor("#1a1a1a"),
+                             allowWidows=0, allowOrphans=0),
         "zh_indent": ParagraphStyle("zh_indent", parent=None, fontName=CJK, fontSize=10.5,
                                     leading=16, alignment=TA_JUSTIFY, spaceAfter=6,
-                                    leftIndent=6, textColor=HexColor("#1a1a1a")),
+                                    leftIndent=6, textColor=HexColor("#1a1a1a"),
+                                    allowWidows=0, allowOrphans=0),
         "ref": ParagraphStyle("ref", fontName=CJK, fontSize=8.5, leading=12,
                               alignment=TA_LEFT, spaceAfter=1),
         "fn": ParagraphStyle("fn", fontName=CJK, fontSize=8.5, leading=12,
@@ -234,6 +238,10 @@ def build(json_in, out_pdf, label=""):
 
     for b in blocks:
         kind = b.get("kind")
+        # 书页页眉的阿拉伯页码会被抽取器当成 heading（如整页只有一个「3」）。
+        # 这种块既不是标题也不是正文，印出来就是封面/正文间多出一个孤立数字 → 连「原文 p.X」一起跳过。
+        if kind == "heading" and re.fullmatch(r"\d{1,4}", norm(b.get("en", ""))):
+            continue
         pages = b.get("pages") or []
         sl = src_label(pages)
 
@@ -260,7 +268,9 @@ def build(json_in, out_pdf, label=""):
             prev_was_figure_like = True
         else:
             prev_was_figure_like = False
-            if sl:
+            # 标题的「原文 p.X + 中文 + 英文」三行必须同页：分开会变成
+            # 「页尾一个中文小标题、下一页开头是它的英文」，读者对不上（v2.36 修）。
+            if sl and kind not in ("heading", "title"):
                 story.append(Paragraph(sl, st["src"]))
 
         if kind == "title":
@@ -269,16 +279,33 @@ def build(json_in, out_pdf, label=""):
             mz = norm(meta.get("title_zh", "")); me = norm(meta.get("title_en", ""))
             dup_zh = bool(mz) or (norm(b.get("zh", ""))[:24] and norm(b.get("zh", ""))[:24] in mz)
             dup_en = bool(me) or (norm(b.get("en", ""))[:36] and norm(b.get("en", ""))[:36] in me)
+            grp = []
+            if sl:
+                grp.append(Paragraph(sl, st["src"]))
             if zh and not dup_zh:
-                story.append(Paragraph(zh, st["h_cjk"]))
+                grp.append(Paragraph(zh, st["h_cjk"]))
             if en and not dup_en:
-                story.append(Paragraph(en, st["h"]))
+                grp.append(Paragraph(en, st["h"]))
+            # 中英都被 meta 顶掉时，别把「原文 p.X」单独留在页尾（v2.36）
+            if len(grp) > (1 if sl else 0):
+                story.append(KeepTogether(grp))
         elif kind == "heading":
             en = rich(norm(b.get("en", ""))); zh = rich(norm(b.get("zh", "")))
-            if zh:
-                story.append(Paragraph(zh, st["h_cjk"]))
-            if en:
-                story.append(Paragraph(en, st["h"]))
+            # 章标题在第一页已由 meta 打印过；正文首块的 heading 若与之同名就跳过，
+            # 否则首页会出现一模一样的「R 环境 / The R environment」两遍（v2.36）。
+            mz = norm(meta.get("title_zh", "")); me = norm(meta.get("title_en", ""))
+            e0, z0 = norm(b.get("en", "")), norm(b.get("zh", ""))
+            dup_zh = bool(mz) and z0[:24] and z0[:24] in mz
+            dup_en = bool(me) and e0[:36] and e0[:36] in me
+            grp = []
+            if sl:
+                grp.append(Paragraph(sl, st["src"]))
+            if zh and not dup_zh:
+                grp.append(Paragraph(zh, st["h_cjk"]))
+            if en and not dup_en:
+                grp.append(Paragraph(en, st["h"]))
+            if len(grp) > (1 if sl else 0):
+                story.append(KeepTogether(grp))
         elif kind == "para" and b.get("no_translate"):
             en = rich(norm(b.get("en", "")))
             if en:
