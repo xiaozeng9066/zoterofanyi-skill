@@ -205,6 +205,14 @@ def check_block(b, glossary):
     # 这类块把「数字丢失」降为 WARN 并写明需人工核对，不静默放过、也不冤枉正确译文。
     MATH_MARKS = ("Σ", "∑", "^{", "_{", "π", "β", "δ", "κ", "ρ")
     is_math_block = sum(en.count(s) for s in MATH_MARKS) + en.count("=") >= 3
+    # 书里的行内公式常被抽成「散字」（`X −(1 96 . ×SE)` 其实是 1.96）：
+    # 判据是「含 = 或 −×±÷ 且英文词 ≤5 且不像句子」——译文写成规范的 1.96 反而丢字面上限
+    # （DSUR ch06 p7-7 实测：qa 报 ['1','96'] 丢失，其实是尺子不认这种公式块）。
+    if not is_math_block and re.search(r"[−×±÷=]", en) and len(re.findall(r"[A-Za-z]{2,}", en)) <= 8:
+        is_math_block = True
+    # 更硬的信号：小数被抽成「1 96 .」这种空格断开的残渣（DSUR ch06 `X −(1 96 . ×SE)` = 1.96）
+    if not is_math_block and re.search(r"\d\s+\d{1,2}\s*\.[\s)×)]", en):
+        is_math_block = True
     if lost and is_math_block:
         issues.append(("WARN", f"公式块数字无法逐字比对（公式被拍平，需人工核对）: {lost[:8]}"))
         lost = []

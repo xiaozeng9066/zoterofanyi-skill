@@ -38,7 +38,10 @@ SUP_RE = re.compile(r"\^\{([^}]*)\}")
 SUB_RE = re.compile(r"_\{([^}]*)\}")
 # 孤立上标（作者/单位编号常见 "Flamme^1" 或 "Flamme ^{1}" 已由上覆盖），
 # 这里兜底处理 ^ 后跟单个非空白字符的写法（如 ^1 ^a ^†）
-LONE_SUP_RE = re.compile(r"\^(?=[^\s{])")
+# 裸上标（`R^2`、原文引用 R 语法 `"^2"`）必须**成对**生成 <super>…</super>。
+# v2.37 之前只替换开标签、不闭合，reportlab 解析到段落结束即报
+# 「saw </para> instead of expected </super>」，整条渲染链崩掉（DSUR ch06 p19-0 实测）。
+LONE_SUP_RE = re.compile(r"\^(\w+)")
 
 
 def _html_escape(t: str) -> str:
@@ -57,7 +60,7 @@ def rich(t: str) -> str:
     # 用 <sup> 会被当未知标签忽略、上标数字退化成普通基线数字（v2.16 前 Lim&Meer 姓名即如此）。
     t = SUP_RE.sub(lambda m: "<super>%s</super>" % m.group(1), t)
     t = SUB_RE.sub(lambda m: "<sub>%s</sub>" % m.group(1), t)
-    t = LONE_SUP_RE.sub("<super>", t)
+    t = LONE_SUP_RE.sub(lambda m: "<super>%s</super>" % m.group(1), t)
     return t
 
 

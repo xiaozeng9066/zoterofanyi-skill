@@ -1404,6 +1404,37 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
 
 
 
+109. **`--layout-fix` 必须传骨架路径；书章通用修补脚本别一章一抄**（v2.37）
+     `pipeline.py prepare --layout-fix <script>` 在 v2.37 起会把 `work/skeleton_fn.json` 作为**实参**
+     传给修补脚本（`sh([PY, fix, work/"skeleton_fn.json"])`）。以前脚本自己 `Path.cwd()/"work"/...`
+     推路径，换个 cwd 就 exit 2；现在脚本侧用 `nargs="?"` 兜底，两边都能跑。
+     - 书章（同一本书切成 19 章的 DSUR 场景）不要再每章复制一份 `fix_layout.py`：用
+       `scripts/book_chapter_fix.py`。它按**类别**处理而不写死数量，逐类打印命中供复核：
+       纯代码 / 标识符 / R 控制台输出（`df$var`、`Output` 特征行、包清单 `boot car`、
+       ggplot 链 `+ geom_…`）/ 伪脚注数据行（数字 token ≥40%）/ 误判成 heading 的代码 /
+       段首残片（`a The next…` 的孤立单字母）/ 标题尾部脚注编号。
+     - 自检门槛：被钉成 `no_translate` 的块若「≥5 个英文词且停用词占比 ≥0.35 且非多行」，直接
+       AssertionError——防「一刀切把散文钉住」。**这是唯一能自动挡住误伤的门**，别删。
+     - 挂 `no_translate` 的效果要抽查：长块必须是 ggplot 链、回归输出表、因子水平输出；散文块一律不该在内。
+
+110. **书章渲染四坑：裸上标必须闭合 · 公式残渣 · 引号内否定 · APA 文献条目**（v2.37）
+     - **裸上标**：原文 `"^2"` 这类没有 `{}` 的上标，`build_pdf_reportlab.py` 只替换开标签会产出
+       `<super>` 而漏 `</super>`，reportlab 直接 `Parse error: saw </para> instead of expected </super>`
+       → 崩溃。必须成对替换（`LONE_SUP_RE` 生成 `<super>…</super>`）。
+     - **qa 公式块**：抽文本会把 `1.96` 拆成 `1 96 .`，qa 报「原文数字未在译文出现 ['1','96']」。
+       判据补两条：含 `[−×±÷=]` 且英文词 ≤8；或匹配 `\d\s+\d{1,2}\s*\.[\s)×)]` 的小数残渣。
+     - **引号内否定**：R 代码字符串 `"none"` / `"no"` 是参数值不是否定 → 判定前先剥引号内容。
+       同理 `no musical affiliation` 是**因子水平名**（正文和输出都保留英文），加进 `NEG_NOISE`。
+     - **APA 单条文献**：`Howell, D. C. (2006). …（Or you might prefer…）` 这类段落著录照录英文，
+       后半句是推荐语；`_refs` 判据要认「`Surname, I. I. (year)` 起首」，否则 `might prefer`
+       被判限定词丢失。
+     - 顺带补齐的限定词口径：`It appears that…` → 「看来」算限定（进 `HEDGE_ZH`）；
+       `as the name suggests` → 「顾名思义」不算（进 `HEDGE_NOISE`）；否定侧补「没」
+       （「都没看懂」是 `none of this` 的正当译法）。
+     教训：**书章里「看着像正文的代码/输出/因子水平」是假 FAIL 的最大来源**，每类都要在尺子上留齿，
+     而不是逐条写 fix 掩盖。
+
+
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）
 
 | 项 | 金额 | 占比 |

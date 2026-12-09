@@ -82,9 +82,25 @@ def main():
     by = {b["id"]: b for b in doc["blocks"]}
 
     fixes, rejected = [], []
+    # 第三种形态：{"id": "...", "drop": true} —— 整块删掉。
+    # 只用于**版面抽出来的重复块**（MinerU 把同一段说明同时归给正文与脚注续块，
+    # PDF 里会印两遍；DSUR ch10 p3-fn2-r2 实测）。改译文解决不了重复，只能删块。
+    drops = []
     for p in sorted(Path(a.fixdir).glob("fix_*.json")):
         data = json.loads(p.read_text(encoding="utf-8"))
         for f in data.get("fixes", []):
+            if f.get("drop"):
+                bid = f.get("id")
+                if bid in by:
+                    drops.append({"id": bid, "reason": f.get("reason", ""), "src": p.name})
+                else:
+                    rejected.append({**f, "why": "id 不存在"})
+    drop_ids = {d["id"] for d in drops}
+    for p in sorted(Path(a.fixdir).glob("fix_*.json")):
+        data = json.loads(p.read_text(encoding="utf-8"))
+        for f in data.get("fixes", []):
+            if f.get("drop"):
+                continue
             bid = f.get("id")
             if bid not in by:
                 rejected.append({**f, "why": "id 不存在"}); continue
@@ -124,6 +140,8 @@ def main():
             b["zh"] = f["new"]
 
     out = Path(a.out)
+    if drop_ids:
+        doc["blocks"] = [b for b in doc["blocks"] if b.get("id") not in drop_ids]
     out.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
 
     sev = Counter(f["severity"] for f in fixes)
@@ -131,12 +149,13 @@ def main():
     patch_edits = sum(len(f["edits"]) for f in fixes)
     print(f"应用修正 {len(fixes)} 条（high {sev['high']} / medium {sev['medium']} / low {sev['low']}；"
           f"full {modes['full']} / patch {modes['patch']}，共 {patch_edits} 处片段编辑），"
-          f"拒绝 {len(rejected)} 条")
+          f"拒绝 {len(rejected)} 条"
+          + (f"；删块 {len(drops)} 个（{', '.join(d['id'] for d in drops[:6])}）" if drops else ""))
     for r in rejected[:8]:
         print(f"  [拒绝] {r.get('id')}: {r.get('why')}")
     if a.log:
         Path(a.log).write_text(json.dumps({
-            "applied": fixes, "rejected": rejected,
+            "applied": fixes, "rejected": rejected, "dropped": drops,
             "stats": {"total": len(fixes), "by_mode": dict(modes), "patch_edits": patch_edits,
                       "by_severity": dict(sev)},
         }, ensure_ascii=False, indent=2), encoding="utf-8")

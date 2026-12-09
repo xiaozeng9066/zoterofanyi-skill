@@ -146,7 +146,7 @@ def main():
                     or re.match(r"^(◂)?\s*(?:Fig\.|Figure|Table)\s*%s\s+(?:[A-Z][a-z]+\s*){1,4}[:.]" % _NUM, en))
         if b["kind"] == "para" and CAP_LIKE and len(en) > 400:
             add("BLOCK", "D-图注混入正文", bid, "长正文块以 Fig./Table 开头：图注被并进正文段（应挂回图块）")
-        if b["kind"] == "para" and HEAD_FRAG.match(en):
+        if b["kind"] == "para" and HEAD_FRAG.match(en) and not b.get("no_translate"):
             # 长块且自带终止标点：残片是「上一段被排版切走」的尾巴，主体可译，
             # 不该按致命错误拦（实测 TRIPOD 声明：'in Epidemiology [STROBE]) …' 之后
             # 是一整段完整正文）。短块仍按 BLOCK，那是真的碎片段。
@@ -170,7 +170,10 @@ def main():
                     _codey = sum(1 for t in ((prev.get("en") or ""), en)
                                  if len(re.findall(r"\w+\(\)", t)) >= 2
                                  or re.search(r"(?:<-|\[\d+\]|^\s*\[)", t))
-                    if _codey:
+                    # 2026-12-09 再修：书章里的「R 包清单」(`car psych ggplot2 Rcmdr pastecs`、
+                    # `boot car`) 同样没有句末标点，而前一页末块是控制台输出 —— 两侧都被
+                    # book_chapter_fix 钉成 no_translate 了，不该再按散文续句判 BLOCK。
+                    if _codey or prev.get("no_translate") or b.get("no_translate"):
                         last_para = b
                         continue
                     if pp and cp and cp[0] - pp[-1] <= 1 and not TERM.search((prev.get("en") or "").rstrip()):

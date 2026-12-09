@@ -324,7 +324,10 @@ def cmd_prepare(a):
 
     if a.layout_fix:
         print("\n[5b] 本篇版面修补：%s" % a.layout_fix)
-        sh([PY, Path(a.layout_fix).resolve()], tail=8)
+        # 必须把骨架路径传进去：v2.37 之前不传，修补脚本只能靠自己所在目录猜，
+        # 脚本放在 work/ 里（第 3 章）能用，收进 skill/scripts 后就「找不到 skeleton_fn.json」
+        # 直接 error 退出（第 4–10 章实测，七章全部 exit 2）。
+        sh([PY, Path(a.layout_fix).resolve(), work / "skeleton_fn.json"], tail=8)
 
     n_dup = dedup_block_ids(skel_fn)
     if n_dup:

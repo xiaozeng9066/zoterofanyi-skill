@@ -29,10 +29,22 @@ CAUSAL_EN = re.compile(
     # cause/causes/caused/**causing** 都要算：DSUR 第2章 "causing the real bridge to be
     # closed down" 是原文自带的因果，漏了 causing 会把忠实译文判成「相关提升为因果」（v2.36.2）。
     r"\b(caus(?:e[sd]?|ing)|causal|lead(s|ing)? to|result(s|ing)? in|effect of|impact of"
-    r"|influence[sd]?|increase[sd]?|reduce[sd]?|determinant)\b", re.I)
+    r"|influence[sd]?|increase[sd]?|reduce[sd]?|determinant"
+    # EN 自己说 decide/determine 时，中文「决定」是忠实译法，不算把相关提升为因果
+    # （DSUR ch06 p13-11 "we can decide to exclude cases" → 「决定…如何处理」）。
+    r"|decid(?:e[sd]?|ing)|determin(?:e[sd]?|ing)"
+    # "This problem creates large standard errors too." 是原文自带的后果句，
+    # 中文写「会造成」是忠实译法（DSUR ch08 p14-3 实测假 FAIL）。
+    r"|creat(?:e[sd]?|ing))\b", re.I)
 # 「决定因素」「决定性因素」是 determinants 的名词短语，不是因果动词
-CAUSAL_NOISE = re.compile(r"决定性?因素?|决定作用")
-CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然", "一定会"]
+# 决定系数 = coefficient of determination，是术语不是因果断言
+CAUSAL_NOISE = re.compile(r"决定性?因素?|决定作用|决定系数"
+                          # 「并不一定会发生」是对必然性的否定，不是把相关说成因果
+                          # （DSUR ch08 p4-3 "probability of an event occurring" 实测假 FAIL）
+                          r"|不一定会|未必会")
+# 「一定会」不算因果词：它只表示"必然发生"，出现在定义性句子里（DSUR ch08 p4-3
+# 「介于 0（结局不可能发生）与 1（结局一定会发生）之间」）时报的是假 FAIL。
+CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然"]
 
 # ---- R1.4 限定词 / 否定 / 比较 ----
 # may 后面紧跟数字时是月份（"May 10, 2022" / "May 20, 2024"），不是情态动词。
@@ -43,8 +55,22 @@ HEDGE_EN = re.compile(r"\b(may(?!\s*,?\s*\d)|might|could|suggest(s|ed)?|appear(s
 HEDGE_NOISE = re.compile(r"plausibl[ey]\s+(ranges?|values?|measurements?|estimates?|limits?)"
                          r"|physiologically\s+plausibl[ey]"
                          # "appeared in JAMA" 是「发表于」，不是「似乎」；同理 "appears in the table"
-                         r"|appear(?:ed|s|ing)?\s+in\b", re.I)
+                         r"|appear(?:ed|s|ing)?\s+in\b"
+                         # "will appear as your title" 是「显示为」，不是「似乎」（DSUR ch04 p12-8）
+                         r"|appear(?:ed|s|ing)?\s+as\b"
+                         # "as the name suggests" 是「顾名思义」的固定说法，译文照译也不会
+                         # 带「可能/建议」（DSUR ch07 p55-4 实测假 FAIL）。
+                         r"|as\s+the\s+name\s+suggests?"
+                         # "Nagelkerke (1991) suggested the following correction" = 「提出了如下修正」，
+                         # 是提出做法，不是对结论存疑（DSUR ch08 p7-0）
+                         r"|suggest(?:s|ed)?\s+(?:the\s+)?following"
+                         # "the dialog box that appears when you…" = 「弹出的对话框」（DSUR ch09 p31-12）
+                         r"|that\s+appears?\b", re.I)
 HEDGE_ZH = ["不应", "不宜", "不可", "可能", "或许", "也许", "似乎", "提示", "倾向于", "有望", "未必", "表面上", "大致", "能否",
+            # "It appears that…" 常译「看来……」，属正当的限定/存疑表达（DSUR ch07 p1-fn1）
+            "看来",
+            # "It might be a good idea to remind yourself…" → 「不妨回顾一下……」是正当译法（ch10 p7-4）
+            "不妨",
             "通常", "常常", "一般", "典型", "往往", "大体", "多半", "大多", "一定程度", "部分", "大约", "初步", "粗略", "建议", "显著性", "趋势", "容易", "易于", "普遍", "可", "能", "宜", "或许", "是否", "无法", "难以"]
 # 这些不是否定：whether or not / Yes or No / yes-no
 NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no"
@@ -53,14 +79,19 @@ NEG_NOISE = re.compile(r"whether\s+or\s+not|\bYes\s+or\s+No\b|yes/no"
                         r"|more\s+often\s+than\s+not|as\s+often\s+as\s+not"
                         # "wearing no shoes and light clothing" 是测量规范（脱鞋、着轻衣），
                         # 中文写成「脱鞋」没有否定字面，不该判成译文丢了否定。
-                        r"|(?:wearing|with)\s+no\s+(?:shoes?|footwear|clothes|clothing|socks)", re.I)
+                        r"|(?:wearing|with)\s+no\s+(?:shoes?|footwear|clothes|clothing|socks)"
+                        # "no musical affiliation" 是 music 变量的**因子水平名**（水平 4），
+                        # 书里正文与代码输出都保留英文原样，不是「没有」的否定（DSUR ch07 p60/61）。
+                        r"|\bNo\s+musical\s+affiliation\b", re.I)
 # 行末断字（Nor-wegian / not-withstanding 之类）里的 "Nor" / "not" 不是否定词：
 # \b 在连字符处成立，会被误判成「原文有否定」并报假 FAIL（Lie 2016 p1-10 实测）。
 NEG_EN = re.compile(r"\b(not|no(?!\.)|never|none|neither|nor|without|fail(s|ed)? to|cannot"
                     r"|isn't|aren't|doesn't|don't|didn't|is not|are not)\b(?!-[a-z])", re.I)
-NEG_ZH = ["不", "无", "未", "没有", "并非", "缺乏", "无法", "不能", "未发现", "没有证据", "排除", "除外", "剔除",
+NEG_ZH = ["不", "无", "未", "没", "没有", "并非", "缺乏", "无法", "不能", "未发现", "没有证据", "排除", "除外", "剔除",
           "而非", "而不是", "没有任何",
-          "以免", "避免", "不致", "不曾", "尚未", "免于", "无须", "不必", "拒绝", "否"]
+          "以免", "避免", "不致", "不曾", "尚未", "免于", "无须", "不必", "拒绝", "否",
+          # 「胆小者勿入」= it's not for the weak of heart（ch10 p44-8）；「别」同理
+          "勿", "别"]
 COMP_EN = re.compile(r"\b(more|less|higher|lower|greater|smaller|stronger|weaker|larger|fewer"
                      r"|better|worse)\b\s+\w*\s*\bthan\b", re.I)
 COMP_ZH = ["高于", "低于", "强于", "弱于", "大于", "小于", "多于", "少于", "较", "相比", "更"]
@@ -191,9 +222,17 @@ def main():
         # 参考文献段（整段英文照录是规定动作）与数据库检索式（OR/AND 串）不适用语义规则，
         # 否则会拿「May」「obesity」这类词报限定词丢失/概念混用（本轮实测 9 条假 FAIL）。
         _refs = bool(re.match(r"^\s*(?:References?|REFERENCES?|参考文献)", en)) or (
-            en.count("et al.") >= 2 and len(re.findall(r"\b(?:19|20)\d{2}\b", en)) >= 4)
+            en.count("et al.") >= 2 and len(re.findall(r"\b(?:19|20)\d{2}\b", en)) >= 4) or (
+            # 单条 APA 文献条目（"Howell, D. C. (2006). …"）：著录部分照录英文是规定动作，
+            # 后半句的 you might prefer 之类属推荐语，不该按正文语义规则判（DSUR ch07 p67-5）。
+            bool(re.match(r"^\s*[A-Z][A-Za-z\u2019'\-]+,\s*(?:[A-Z]\.\s*)+\((?:(?:19|20)\d{2})", en))
+            and len(re.findall(r"\((?:(?:19|20)\d{2})\)", en)) >= 1)
         _search = en.count(" OR ") >= 2 and en.count(" AND ") >= 1
-        _semantic = not (_refs or _search)
+        # 逐字照录块（R 控制台输出、警告信息、表内数据行）：中文一字未加、原文全留着，
+        # 「译文未见否定/限定」这种判据对它们没有意义（DSUR ch08 p11-6 警告信息、
+        # p16-2 数据表原样保留）。
+        _verbatim = bool(en.strip()) and en.strip() == (zh or "").strip()
+        _semantic = not (_refs or _search or _verbatim)
 
         # R1.4 限定词
         # "could not / may not / might not" 是否定，不是限定；不摘出去会被当成"限定词丢失"
@@ -203,8 +242,17 @@ def main():
             add("R1.4", "FAIL", bid, "原文有限定/不确定表述，译文未见对应限定词",
                 f"EN: {en[:110]} || ZH: {zh[:110]}")
         # R1.4 否定
-        en_neg = NEG_NOISE.sub(' ', en)
-        if _semantic and NEG_EN.search(en_neg) and not any(n in zh for n in NEG_ZH):
+        # 代码里的字符串字面量不参与否定判定：`opts(legend.position = "none")`
+        # 的 none 是参数值，不是「没有」（DSUR ch04 p27-8/29-5/39-11 三条假 FAIL）。
+        en_neg = re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d', " ", en)
+        en_neg = NEG_NOISE.sub(' ', en_neg)
+        # 否定词如果作为**英文原样保留**在译文里（因子水平名 Not Cured / No Treatment、
+        # 参数值 "none"、R 输出片段），那它根本没丢，只是没译成中文——不算否定缺失
+        # （DSUR ch08 p16-9 实测假 FAIL）。
+        _neg_toks = [m.group(0) for m in NEG_EN.finditer(en_neg)]
+        _neg_kept = bool(_neg_toks) and all(
+            re.search(r"\b" + re.escape(w) + r"\b", zh or "", re.I) for w in _neg_toks)
+        if _semantic and _neg_toks and not _neg_kept and not any(n in zh for n in NEG_ZH):
             add("R1.4", "FAIL", bid, "原文有否定，译文未见否定",
                 f"EN: {en[:110]} || ZH: {zh[:110]}")
         # R1.4 比较

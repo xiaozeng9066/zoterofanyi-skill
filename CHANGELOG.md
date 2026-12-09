@@ -8,6 +8,47 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.37 — 2026-12-09 · 书章批量（DSUR 第 4–10 章 7 章 674 页）：四条尺子 + 一处删块机制（规则 109/110）
+
+- 篇目：Discovering statistics using R（Field 2012，Zotero `K8AVLXMQ`）第 **4–10 章**，按章单独处理、
+  不重跑全书；命名与前 3 章一致 `DSUR_ChNN_bilingual_zh_en.pdf`，全部挂回同一条目。
+
+  | 章 | 主题 | 页 | 体积 | 块/译条/修订 | qa | rules |
+  |---|---|---|---|---|---|---|
+  | Ch04 | Exploring data with graphs | 105 | 9.54 MB | 472/315/87 | 0/18 | 0/79 |
+  | Ch05 | Exploring assumptions | 77 | 6.05 MB | 364/263/50 | 0/20 | 0/28 |
+  | Ch06 | Correlation | 75 | 5.04 MB | 420/293/93 | 0/33 | 0/35 |
+  | Ch07 | Regression | 130 | 6.80 MB | 608/420/136 | 0/71 | 0/81 |
+  | Ch08 | Logistic regression | 87 | 5.08 MB | 453/343/32 | 0/42 | 0/62 |
+  | Ch09 | Comparing two means | 73 | 3.24 MB | 377/286/32 | 0/11 | 0/30 |
+  | Ch10 | Comparing several means: ANOVA | 127 | 5.57 MB | 584/426/62 | 0/18 | 0/50 |
+
+  合计 **674 页 / 3278 块 / 2346 条译文 / 492 条审校修订**；七章 Gate 1/2 均 **0 BLOCK**，
+  成品自检 BLOCK 0（WARN 3–14），回归 6/6，`verify` 回读 `ok:true`（30 附件 / 14 笔记，文件非空）。
+- `scripts/book_chapter_fix.py`（新）：把第 3 章那份一次性 `fix_layout.py` 泛化成**书章通用修补**，
+  按类别（纯代码 / 标识符 / R 控制台输出 / 包清单 / ggplot 链 / 伪脚注数据行 / 误判 heading /
+  段首残片 / 标题尾部脚注编号）处理，不写死数量、逐类打印供复核，并带「散文被钉住就 AssertionError」的自检。
+  七章 `prepare` 全部 Gate 1 = 0 BLOCK，`no_translate` 42–83 块，抽查长块均为 ggplot 链/回归输出/因子水平输出。
+- `pipeline.py prepare --layout-fix` 改为把 `work/skeleton_fn.json` 作为**实参**传给修补脚本
+  （规则 109）：以前脚本自己猜 cwd，批量跑七章时全部 exit 2（`error: the required argument: skeleton`）。
+- 尺子补齿（规则 110），每条都对应一条真实书稿的假 FAIL：
+  · `build_pdf_reportlab.py`：裸上标 `"^2"` 只替换开标签 → `<super>` 不闭合 → reportlab
+    `Parse error: saw </para> instead of expected </super>` 崩溃（Ch06 实测），改成对闭合；
+  · `qa.py`：抽文本把 `1.96` 打散成 `1 96 .` → 报「原文数字未在译文出现」；补「含 `[−×±÷=]` 且英文词 ≤8」
+    与小数残渣正则；
+  · `rules_check.py`：`+creat(e[sd]|ing)`（原文 "creates large standard errors" 自带后果）；
+    引号内否定剥除（`"none"` 参数值）；否定词**英文原样留在译文里**（因子水平 `Not Cured`/`No Treatment`）
+    不算丢否定；逐字照录块（R 警告、数据行）不适用语义规则；`appear as` / `as the name suggests` /
+    `suggest the following` / `that appears` 进限定词噪声；「看来」「不妨」「勿」「别」进译法白名单；
+    `decide/determine` 进因果白名单、`决定系数` 进噪声；APA 单条文献条目不算正文；
+  · 结果：Ch07 的 8 条、Ch08 的 6 条、Ch09 的 1 条、Ch10 的 2 条 FAIL 全部归零，**没有改一条译文去迁就尺子**。
+- `apply_fixes.py` 新增第三种修正形态 `{"id": …, "drop": true}`：只用于**版面重复块**。
+  Ch10 p3-fn2-r2 是 MinerU 把公式后同一段说明同时归给正文（p3-8）与脚注续块，PDF 会印两遍；
+  改译文解决不了，只能删块。Ch10 由 585 块降为 584 块后 qa FAIL 1 → 0。
+- 教训：**书章里「看着像正文的代码 / 输出 / 因子水平」是假 FAIL 的最大来源**（本轮 17 条里有 11 条是这类），
+  每类都要在尺子上留齿；另外「报 FAIL 先怀疑尺子」这次连中四次，逐条补齿比逐条写 fix 便宜得多。
+  黄金集 **16/16 PASS** 确认补齿没有放过真问题。
+
 ## v2.36.2 — 2026-12-05 · 机检尺子补齿：三处假 FAIL + 度量恒为 0（规则 108）
 
 - 收尾复核时发现第 2 章报的 `rules FAIL 2` 是**假阳性**，逐条定位到三处判据缺齿（都发生在真实书稿的常见英语里）：
