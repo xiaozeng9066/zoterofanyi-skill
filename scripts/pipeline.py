@@ -474,12 +474,15 @@ def write_findings(work, qa_p, rules_p):
     return out, n_fail, n_warn, n_rule
 
 
-def write_packets(work, meta_path, qa_p, rules_p):
+def write_packets(work, meta_path, qa_p, rules_p, health_p=None):
     """为每个审校分块生成**单文件**审校包：条目 + 本块 findngs + 本块用到的术语。
 
     为什么：以前一个审校子代理要读 3 个文件（review_NNN.json 14KB + 全篇 CHECK_FINDINGS.md
     + 13KB 翻译指南），多数内容与它这一块无关。实测一个审校 agent 因反复读文件跑到 12 次调用、
     50 万 input token。合成一个包后：1 次读、上下文体量减半、findings 不再跨块干扰。
+
+    health_p：local MT 路线必传。小模型的整条漏译、术语静默替换、长度异常在云端审校眼里
+    「读得通」，必须由 mt_health.py 单独检出后并进 findings，否则审校会漏。
     """
     review = Path(work) / "review"
     gm = load_json(meta_path, {}) or {}
@@ -510,6 +513,15 @@ def write_packets(work, meta_path, qa_p, rules_p):
             bid = f.get("id") or ""
             by_id.setdefault(bid, []).append("[%s %s] %s" % (
                 lv, f.get("rule") or "", str(f.get("msg") or f.get("evidence") or "")[:200]))
+
+    if health_p and Path(health_p).is_file():
+        h = load_json(health_p, {}) or {}
+        for f in h.get("findings") or []:
+            lv = str(f.get("level") or "").upper()
+            if lv in ("FAIL", "BLOCK", "WARN"):
+                bid = f.get("id") or ""
+                by_id.setdefault(bid, []).append("[本地MT %s %s] %s" % (
+                    lv, f.get("code") or "", str(f.get("msg") or "")[:200]))
 
     made = []
     for rp in sorted(review.glob("review_*.json")):
@@ -634,7 +646,8 @@ def cmd_check(a):
     fpath, n_fail, n_warn, n_rule = write_findings(
         work, reports / "qa.json", reports / "rules_check.json")
     packets = write_packets(work, work / "glossary_meta.json",
-                            reports / "qa.json", reports / "rules_check.json")
+                            reports / "qa.json", reports / "rules_check.json",
+                            health_p=reports / "mt_health.json")
 
     rfiles = sorted(review.glob("review_*.json"))
     n_rev = sum(len((load_json(p, {}) or {}).get("items") or []) for p in rfiles)
@@ -653,6 +666,22 @@ def cmd_check(a):
     print("    全部写完后运行：pipeline.py deliver --work %s ..." % W)
     timer.done()
     print("=" * 62)
+    return 0
+
+
+# ────────────────────────────── packets ──────────────────────────────
+def cmd_packets(a):
+    """只重生成审校包：并入 mt_health 结果，不改动 qa/rules 报告。"""
+    W = Path(a.work).resolve()
+    work, reports = W / "work", W / "reports"
+    hp = Path(a.health) if a.health else reports / "mt_health.json"
+    made = write_packets(work, work / "glossary_meta.json",
+                         reports / "qa.json", reports / "rules_check.json",
+                         health_p=hp)
+    print("审校包 %d 个%s" % (len(made), "（已并入 %s）" % hp.name if hp.is_file() else "（无 mt_health）"))
+    for p in made:
+        print("  读 %s → 写 %s" % (p.name, p.name.replace(".packet.md", ".json")
+                                    .replace("review_", "fix_")))
     return 0
 
 
@@ -1139,6 +1168,11 @@ def main():
     f.add_argument("--skip-pdf", action="store_true")
     f.add_argument("--no-edge", action="store_true", help="跳过 HTML 渲染，直接用 reportlab")
     f.set_defaults(func=cmd_finish)
+
+    s = sub.add_parser("packets", help="只重生成审校包（bilingual 已合并时，用于并入 mt_health 结果）")
+    s.add_argument("--work", required=True)
+    s.add_argument("--health", default="", help="mt_health.json；默认 <work>/reports/mt_health.json")
+    s.set_defaults(func=cmd_packets)
 
     s = sub.add_parser("status", help="显示各阶段产物就绪情况")
     s.add_argument("--work", required=True)

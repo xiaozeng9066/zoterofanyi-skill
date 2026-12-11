@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""本地译文体检：给"本地 MT 预翻译"这一路线补一道机器兜底。
+
+为什么需要它：云端审校的 prompt 是按云端译文的行为调的，擅长抓"译错、漏译半句、术语漂移"，
+而本地小模型的典型错是**整条漏译、整段截断、术语静默替换、大段英文残留**——这些在审校眼里
+"读得通"，于是不报。实测里整段截断（p22-0 只剩"手术）。"）是被长度比抓出来的，不是审校抓出来的。
+
+设计原则：**只在块性质允许时才判**。代码块、R 输出、固定栏目名、参考文献、公式块的比例天然
+异常，一律先排除，否则每块都报一条，真问题就被淹了（首版 444 条 WARN 的教训）。
+
+判据：
+  M1  no_translate 块译文被改动                          -> WARN
+  M2  空译文                                             -> BLOCK
+  M3  译文等于原文（未翻译）                              -> BLOCK
+  M4  散文块英文残留过多                                  -> BLOCK
+  M5  散文块数字/上标丢失                                 -> WARN
+  M6  术语表命中项在译文里没出现                          -> WARN
+  M7  散文块译文过短（截断）                              -> BLOCK/WARN
+  M8  散文块译文过长（啰嗦/重复）                          -> WARN
+  M9  译文自我重复                                        -> WARN
+
+用法：
+  python mt_health.py work/bilingual.json --glossary work/glossary_meta.json \
+      --out reports/mt_health.json
+退出码：有 BLOCK 返回 1，便于当门禁用。
+"""
+import argparse, json, re, sys
+from pathlib import Path
+
+LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
+DIGIT = re.compile(r"\d")
+NUMTOK = re.compile(r"\d+(?:[.,]\d+)*[%‰]?|\^\{[^}]*\}")
+CJK = re.compile(r"[\u4e00-\u9fff]")
+
+# 代码 / R 输出 / 公式：这些块的比例与术语天然"异常"，不参与散文判据
+CODEY = re.compile(
+    r"(^|\n)\s*(>|\+)"
+    r"|install\.packages|library\(|require\(|setwd\(|read\.delim|read\.csv"
+    r"|<-|::|\bNULL\b|\bNA\b"
+    r"|\b(?:lm|gls|lme|nlme|lmer|glmer|anova|summary|update|logLik|confint|ranef|fixef|poly|"
+    r"corAR1|corARMA|ggplot|qplot|mosaicplot|CrossTable|describe|t\.test|aov)\("
+)
+ROUT = re.compile(
+    r"^\s*(?:Call|Residuals|Coefficients|Fixed effects|Random effects|Correlation|Formula|"
+    r"Linear mixed-effects|Nonlinear|Number of observations|Groups|Standardized Within-Group|"
+    r"Variance function|Contrasts|Value|AIC|BIC|logLik|Parameter estimate|Phi|Data:)\b"
+    r"|Std\.?\s?Error\s+DF|Pr\(>|z value|t-value\s+p-value"
+)
+FORMULA = re.compile(r"[=≈]\s*[∑Σ]|_\{[a-z0-9]+\}|\bSD\s*=|χ|ε\s*_")
+
+# 译文里允许原样保留的英文（R 函数、包名、统计符号、量表名）
+KEEP_EN = re.compile(
+    r"\b(?:R|CRAN|SPSS|SAS|Stata|QoL|SD|CI|DF|ML|REML|AIC|BIC|ICC|Phi|"
+    r"lme4|nlme|lmer|glmer|lmerTest|ggplot2|tidyverse|dplyr|MASS|car|effects|sjPlot|reshape|"
+    r"[A-Z][a-z]*_[A-Z][A-Za-z_]*)"
+)
+
+
+def cjk_len(s):
+    return len(CJK.findall(s or ""))
+
+
+def is_allcaps_heading(en, kind):
+    core = re.sub(r"[^A-Za-z’' ]", "", en or "").strip()
+    return bool(core) and core.isupper() and len(core) < 60 and kind in ("heading", "title", "para")
+
+
+def is_structural(en, kind, nl):
+    """代码 / R 输出 / 公式 / 栏目名 / 参考文献：不做散文比例与残留判据。
+
+    注意「提及代码的散文」与「代码本身」必须分开：p22-0 正文里只出现一次 lm()，
+    却是长句子被截断成「手术）。」——首版就是把它当代码块跳过，漏掉了唯一的真事故。
+    所以代码标记要有**数量**判据，不能一见就跳。
+    """
+    en = en or ""
+    if kind in ("equation", "table", "figure"):
+        return True
+    words = LATIN_WORD.findall(en)
+    marks = len(CODEY.findall(en[:600]))
+    if marks >= 2 or (marks == 1 and len(words) < 12):
+        return True
+    if ROUT.search(en[:80]):
+        return True
+    if is_allcaps_heading(en, kind):
+        return True
+    # 公式块被误标成 heading/para：含 _{ }/{ } 上下标且几乎没有散文词
+    if re.search(r"_\{[^}]*\}|\^\{[^}]*\}", en) and len(words) < 12:
+        return True
+    # 表格数据：同一 token 重复多次（Mem 1 Mem 1 …）
+    toks = re.findall(r"[A-Za-z]{2,}\s?\d+", en)
+    if toks and max(toks.count(t) for t in set(toks)) >= 4:
+        return True
+    # 参考文献：多方括号年份 + 冒号页码
+    if en.count("(") >= 2 and re.search(r"\(\d{4}[a-z]?\)", en) and re.search(r"\d+\s*[,–-]\s*\d+", en):
+        return True
+    # 表格式：数字占比高
+    if len(en) > 40 and DIGIT.findall(en) and len(DIGIT.findall(en)) / len(en) > 0.22:
+        return True
+    return False
+
+
+def is_prose(en, kind):
+    words = LATIN_WORD.findall(en or "")
+    return len(words) >= 8 and kind in ("para", "footnote", "heading", "title", "figure")
+
+
+def latin_residue(zh):
+    if not zh:
+        return 0.0
+    words = [w for w in LATIN_WORD.findall(zh) if not KEEP_EN.fullmatch(w)]
+    cjk = cjk_len(zh)
+    if cjk == 0:
+        return 1.0 if words else 0.0
+    return (len(words) * 1.6) / (cjk + len(words) * 1.6)
+
+
+def number_loss(en, zh):
+    toks = set(NUMTOK.findall(en or ""))
+    if not toks:
+        return [], 1.0
+    zhc = re.sub(r"\s+", "", zh or "")
+    lost = [t for t in toks if re.sub(r"\s+", "", t) not in zhc]
+    return lost[:12], 1 - len(lost) / len(toks)
+
+
+def zh_forms(zh):
+    """术语中文侧的可接受写法：去空格、数字与汉字互转（第 1 层 / 第一层）。"""
+    base = re.sub(r"\s+", "", zh or "")
+    forms = {base}
+    cn = "零一二三四五六七八九"
+    m = re.fullmatch(r"第(\d+)层", base)
+    if m and len(m.group(1)) == 1:
+        forms.add("第%s层" % cn[int(m.group(1))])
+    m = re.fullmatch(r"第(.)层", base)
+    if m and m.group(1) in cn:
+        forms.add("第%d层" % cn.index(m.group(1)))
+    return forms
+
+
+def term_drift(en, zh, glossary, skip_self=True):
+    low_en, out = (en or "").lower(), []
+    zh_norm = re.sub(r"\s+", "", zh or "")
+    for e, z in glossary:
+        if not e or not z or len(e) < 3:
+            continue
+        if skip_self and e.lower() == z.strip().lower():
+            continue
+        if not re.search(r"(?<![A-Za-z])" + re.escape(e.lower()) + r"(?![A-Za-z])", low_en):
+            continue
+        cands = [c for c in re.split(r"[/／、]", z) if c.strip()]
+        ok = False
+        for c in cands:
+            forms = zh_forms(c)
+            # 允许去掉尾字（估计值 / 估计、优势比 / 优势）：中文名词后缀常被省，不算漂移
+            forms |= {f[:-1] for f in list(forms) if len(f) >= 3}
+            if any(f in zh_norm for f in forms):
+                ok = True
+                break
+        if ok:
+            continue
+        out.append([e, z])
+    return out[:6]
+
+
+def self_repeat(zh):
+    s = re.sub(r"\s+", "", zh or "")
+    if len(s) < 60:
+        return None
+    seen = {}
+    for i in range(0, len(s) - 14):
+        w = s[i:i + 14]
+        if cjk_len(w) < 10:
+            continue
+        if w in seen and 14 <= i - seen[w] <= len(s) // 2:
+            return w
+        seen.setdefault(w, i)
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("bilingual")
+    ap.add_argument("--glossary", default="")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--ratio-block", type=float, default=0.10, help="低于此比例判截断")
+    ap.add_argument("--ratio-warn", type=float, default=0.16)
+    ap.add_argument("--ratio-max", type=float, default=0.55)
+    ap.add_argument("--latin-max", type=float, default=0.35)
+    ap.add_argument("--limit", type=int, default=40)
+    a = ap.parse_args()
+
+    d = json.loads(Path(a.bilingual).read_text(encoding="utf-8-sig"))
+    blocks = d.get("blocks") or d.get("items") or []
+
+    glossary = []
+    if a.glossary and Path(a.glossary).is_file():
+        g = json.loads(Path(a.glossary).read_text(encoding="utf-8-sig")).get("glossary") or {}
+        glossary = list(g.items()) if isinstance(g, dict) else [tuple(x[:2]) for x in g]
+
+    findings, flagged = [], {}
+    stats = {"structural": 0, "prose": 0}
+
+    def add(level, code, bid, msg, **kw):
+        f = {"level": level, "code": code, "id": bid, "msg": msg}
+        f.update({k: (v[:130] if isinstance(v, str) else v) for k, v in kw.items()})
+        findings.append(f)
+        flagged.setdefault(bid, []).append(code)
+
+    for b in blocks:
+        bid = b.get("id") or ""
+        en = (b.get("en") or "").replace("\u00a0", " ").strip()
+        zh = (b.get("zh") or "").replace("\u00a0", " ").strip()
+        kind = b.get("kind") or "para"
+        nl = bool(b.get("no_translate"))
+
+        if nl:
+            if re.sub(r"\s+", "", zh) != re.sub(r"\s+", "", en):
+                add("WARN", "M1", bid, "no_translate 块译文被改动")
+            continue
+        if not en:
+            continue
+
+        struct = is_structural(en, kind, nl)
+        stats["structural" if struct else "prose"] += 1
+
+        if not zh:
+            add("BLOCK", "M2", bid, "译文为空（整条漏译）", en=en)
+            continue
+        if zh == en and len(en) > 25 and not struct:
+            add("BLOCK", "M3", bid, "译文与原文完全相同（未翻译）", en=en)
+            continue
+
+        # 绝对截断兜底：英文是完整长句、中文却只剩几个字。这一条不受比例判据影响，
+        # 因为它是本地小模型最危险的失败形态（整段丢内容），比比例更硬。
+        # 但代码块/输出块/表格本来就没有多少汉字，必须先排除。
+        if not struct and cjk_len(zh) < 20 and len(LATIN_WORD.findall(en)) >= 10:
+            add("BLOCK", "M7b", bid, f"译文只剩 {cjk_len(zh)} 个汉字，整段内容丢失", en=en, zh=zh)
+            continue
+
+        if struct:
+            # 结构性块也要查编号：实测本地模型把栏目名 "Labcoat Leni's Real Research 19.1"
+            # 整条幻觉成「图 3.1」，长度与词数都看不出异常，只有编号对不上。
+            lost, keep = number_loss(en, zh)
+            if lost and kind in ("heading", "title", "figure", "table"):
+                add("BLOCK", "M5b", bid, f"标题/图注编号丢失 {lost}（疑似串块）", en=en, zh=zh)
+            continue
+        if not is_prose(en, kind):
+            lost, keep = number_loss(en, zh)
+            if lost:
+                add("WARN", "M5", bid, f"数字/上标丢失 {lost}（保留率 {keep:.0%}）", en=en, zh=zh)
+            continue
+
+        lr = latin_residue(zh)
+        if lr > a.latin_max:
+            add("BLOCK", "M4", bid, f"英文残留过多（{lr:.0%}）", en=en, zh=zh)
+
+        lost, keep = number_loss(en, zh)
+        if lost:
+            add("WARN", "M5", bid, f"数字/上标丢失 {lost}（保留率 {keep:.0%}）", en=en, zh=zh)
+
+        if glossary:
+            dr = term_drift(en, zh, glossary)
+            if dr:
+                add("WARN", "M6", bid, "术语未按术语表：" + "; ".join(f"{e}→{z}" for e, z in dr),
+                    en=en, zh=zh)
+
+        if len(en) >= 80:
+            r = cjk_len(zh) / len(en)
+            if r < a.ratio_block:
+                add("BLOCK", "M7", bid, f"译文严重过短（中文字/英文字符 = {r:.2f}，整段截断）",
+                    en=en, zh=zh)
+            elif r < a.ratio_warn:
+                add("WARN", "M7w", bid, f"译文偏短（比值 {r:.2f}，可能合并漏句）", en=en, zh=zh)
+            elif r > a.ratio_max:
+                add("WARN", "M8", bid, f"译文过长（比值 {r:.2f}，可能啰嗦或重复）", en=en, zh=zh)
+
+        rep = self_repeat(zh)
+        if rep:
+            add("WARN", "M9", bid, f"译文自我重复：「{rep}」", zh=zh)
+
+    n_block = sum(1 for f in findings if f["level"] == "BLOCK")
+    n_warn = sum(1 for f in findings if f["level"] == "WARN")
+    out = {
+        "counts": {"blocks": len(blocks), "structural": stats["structural"],
+                   "prose": stats["prose"], "findings": len(findings),
+                   "BLOCK": n_block, "WARN": n_warn, "flagged_blocks": len(flagged)},
+        "flagged": sorted(flagged.items()),
+        "findings": findings,
+    }
+    if a.out:
+        Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"体检：{len(blocks)} 块（结构性 {stats['structural']} / 散文 {stats['prose']}）"
+          f" / BLOCK {n_block} / WARN {n_warn} / 涉事块 {len(flagged)}")
+    for f in findings[:a.limit]:
+        print(f"  [{f['level']}] {f['code']} {f['id']}: {f['msg']}")
+    return 1 if n_block else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

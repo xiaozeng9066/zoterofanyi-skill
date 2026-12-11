@@ -8,6 +8,39 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.39 — 2026-12-12 · DSUR 第 19 章：本地 MT 路线（B 档）首次整章实跑（规则 112）
+
+- 篇目：Discovering statistics using R（Field 2012，Zotero `K8AVLXMQ`）第 **19 章 Multilevel linear models**
+  （55 页原文 → 94 页双语，4.60 MB），命名沿用 `DSUR_Ch19_bilingual_zh_en.pdf`，附件 `ZMHR9WG6`，
+  笔记 `XRUIR6DP`，回读 32 附件 / 16 笔记。
+- **翻译引擎首次换成本机 Ollama `hy-mt3:7b`（Hy-MT3 7B Q4_K_M）整章产出**，云端只做审校。
+  25 块 / 427 条，单机 12 分 40 秒跑完（约 1.8 s/条），本机 145k tokens，墙钟零云端翻译调用。
+- 指标：503 块 / 366 译条 / **100 条审校修订**（97 块 + 3 处一致性收尾）；Gate 1·2 全 0 BLOCK；
+  qa **6 FAIL → 0**、rules **3 FAIL → 0**；成品自检 0 BLOCK / 5 WARN；回归六项 PASS；黄金集 16/16。
+  产物口径 147.3k 输入 / 73.3k 输出 tokens（云端只剩审校 + 编排）。
+- **规则 112（本地 MT 路线四道机器齿）**，每条都是本轮现踩的坑：
+  1. `local_mt.py --work` 必须指到 `<work>/work`。指到章目录时 `load_guide_terms` 静默返回空，
+     术语表根本没进 prompt —— 整章术语漂移却零报错，是靠首块「多层」vs 约定「多水平」发现的。
+  2. **纯代码块必须钉回原文**：小模型会把标识符一起翻（`randomInterceptSurgeryQoL` →
+     `randomInterceptS 手术 QoL`），代码直接失效。`pass_code()` 内置，`--fix-code` 可补钉已有产物；
+     只钉真代码（`<-` / `install.packages` / `library(` / 行首 `>`），R **输出**块的标签该翻照翻。
+  3. **中英混排空格用脚本不用模型**（`zh_normalize.py`）：427 条里 164 条要补，保护 `$...$`、`^{...}`、
+     URL、LaTeX 命令。交给审校只会淹掉真错误。
+  4. **`mt_health.py` 必须按块性质分档**：先判结构性（代码 / R 输出 / 公式 / 全大写栏目名 / 参考文献 /
+     数字占比 >22% / 同 token 重复 ≥4 次的表格）排除，散文块才用长度比（BLOCK <0.10、WARN <0.16、
+     上限 0.55；本章中位 0.25、5% 分位 0.157）。不分档会产出 444 条 WARN、真事故被淹（首版教训）。
+     标题类另查**编号一致性**——长度看不出「Labcoat Leni's Real Research 19.1」被幻觉成「图 3.1」。
+     体检结果经 `pipeline.py packets` 以 `[本地MT BLOCK/WARN]` 并进审校包，审校子代理才看得见。
+- **质量对照（同章、同审校标准）**：机器可判项与云端路线持平（qa/rules 双 0 FAIL、数字保留、
+  术语遵守 143 条强制注入后基本到位）；**残余差异在文体而非错误率**——一词多义选错
+  （class→「节课」应为班级、children→「子节点」应为儿童、statistician→「统计检验」应为统计学家）、
+  搭配生硬、偶发串块幻觉（p51-5）。这类只能靠人/审校逐条读，机器齿抓不到。
+- 结论：**B 档适合长篇与系列书**（省的是云端 token 与主会话上下文，不是钱；一章省 ¥0.1 量级），
+  不适合对文体要求极高的单篇；**审校绝不本地化**。
+- 附带修：`pipeline.py` 新增 `packets` 子命令（bilingual 已合并后重生成审校包，可并入体检结果）；
+  `qa.py` 对 R 输出块的四分位标签（`Q1` / `1st Qu.` → 「第一四分位数」）不再误报数字丢失；
+  `apply_fixes.py` 的 `drop` 用于删 MinerU 重复抽出的脚注段落（Ch19 p31-10）。
+
 ## v2.38 — 2026-12-11 · DSUR 第 18 章 + 术语表三层（规则 111）
 
 - 篇目：Discovering statistics using R（Field 2012，Zotero `K8AVLXMQ`）第 **18 章 Categorical data**

@@ -197,6 +197,10 @@ def check_block(b, glossary):
         return issues
 
     # 数字/统计量
+    # R 输出块的四分位标签（Q1 / 1st Qu.）在中文里是「第一四分位数」，字面必然丢数字 1/3。
+    # 这是正当译法，不是漏数（DSUR ch19 p29-0 实测误报），比对前把这类标签从原文剥掉。
+    if "四分位" in zh:
+        en = re.sub(r"\bQ[1-4]\b|[13](?:st|rd|th)\s*Qu\.?", " ", en)
     en_nums, zh_nums = norm_nums(en), norm_nums(zh)
     lost = [n for n in en_nums if n not in zh_nums and not covered_by_equiv(n, en, zh)]
     newly = [n for n in zh_nums if n not in en_nums]  # 新增数字仍只报 WARN
