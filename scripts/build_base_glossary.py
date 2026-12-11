@@ -34,8 +34,34 @@ FUNC_WORDS = set("""or and the of in to is at by as be it on for from with that 
 are was were not no all any per via vs et al e g i e""".split())
 
 
+def _src_key(f: Path, runs: Path) -> str:
+    """来源标识 = 工作目录下的第一段目录名（Zotero item key）。
+
+    一本书被拆成 ch01..ch19 分章翻译时，每个章节目录各有 glossary_meta.json，
+    但它们同属一个来源——按 `f.parent.parent.name` 取会得到 ch04/ch05…，
+    一本 19 章的书就被当成 19 篇独立论文，票数虚高、还会在多数票里压制别的文献。
+    """
+    try:
+        return f.relative_to(runs).parts[0]
+    except Exception:
+        return f.parent.parent.name
+
+
+def _meta_files(runs: Path):
+    """三种布局都要扫：单篇 `KEY/work/`、分章 `KEY/chNN/work/`、再套一层 `KEY/chNN/<name>/work/`。"""
+    seen = set()
+    for pat in ("*/work/glossary_meta.json",
+                "*/ch*/work/glossary_meta.json",
+                "*/ch*/*/work/glossary_meta.json"):
+        for f in sorted(runs.glob(pat)):
+            if f in seen:
+                continue
+            seen.add(f)
+            yield f
+
+
 def iter_meta(runs: Path):
-    for f in sorted(runs.glob("*/work/glossary_meta.json")):
+    for f in _meta_files(runs):
         try:
             # 历史 glossary_meta.json 有带 BOM 的（Windows 记事本/某些编辑器写出），
             # 用 utf-8 严格解码会整份抛错并被静默跳过——曾导致「扫描 0 条」。
@@ -57,7 +83,7 @@ def iter_meta(runs: Path):
                     rows.append((x.get("en") or x.get("term"), x.get("zh")))
         for k, v in rows:
             if isinstance(k, str) and isinstance(v, str):
-                yield f.parent.parent.name, k.strip(), v.strip()
+                yield _src_key(f, runs), k.strip(), v.strip()
 
 
 def acceptable(en: str, zh: str) -> bool:
@@ -89,15 +115,22 @@ def main():
     if not runs or not runs.is_dir():
         raise SystemExit("找不到历史工作区：%s（用 --runs 指定）" % runs)
 
-    votes = collections.defaultdict(collections.Counter)
-    papers = collections.defaultdict(set)
+    # 每个来源只投一票：同一本书的 19 章内容相同，按文件累加会让它拿 19 票，
+    # 在多数票裁决里压过真正独立的其它文献。先按 (en, key) 收敛，再按 key 投票。
+    per_key = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
     n_meta = 0
     for key, en, zh in iter_meta(runs):
         n_meta += 1
         if not acceptable(en, zh):
             continue
-        votes[en.lower()][zh] += 1
-        papers[en.lower()].add(key)
+        per_key[en.lower()][key][zh] += 1
+
+    votes = collections.defaultdict(collections.Counter)
+    papers = collections.defaultdict(set)
+    for en, keymap in per_key.items():
+        for key, c in keymap.items():
+            votes[en][c.most_common(1)[0][0]] += 1
+            papers[en].add(key)
 
     out = {}
     conflicts = 0

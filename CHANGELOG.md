@@ -8,6 +8,35 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.38 — 2026-12-11 · DSUR 第 18 章 + 术语表三层（规则 111）
+
+- 篇目：Discovering statistics using R（Field 2012，Zotero `K8AVLXMQ`）第 **18 章 Categorical data**
+  （43 页原文 → 79 页双语，3.48 MB），命名沿用 `DSUR_Ch18_bilingual_zh_en.pdf`，附件 `X464BC3D`，
+  笔记 `WADUVZIJ`，回读 31 附件 / 15 笔记。
+- 指标：414 块 / 284 译条 / 22 条审校修订；Gate 1·2 全 0 BLOCK；qa 0 FAIL / 59 WARN，
+  rules 0 FAIL / 75 WARN；回归六项 PASS；黄金集 16/16 PASS；产物口径 110.3k 输入 / 49.1k 输出 tokens。
+- **规则 111（术语表三层）**：`base_glossary`（跨领域，≥2 篇确认）/ `tm/domains/<domain>.json`
+  （学科层，`autometa.py --domain`）/ 单篇专名。修掉两个真 bug：
+  * `build_base_glossary.py` 只扫 `*/work/`，**整本分章书（KEY/chNN/work/）从未被扫过**，
+    所以 18 篇来源的底里连 anova / effect size / p value 都没有；改为三布局扫描；
+  * 来源标识用 `f.parent.parent.name`，对分章目录取到 `ch04`，**一本书被当成 19 篇**、
+    票数虚高会压制其它文献；改为 `_src_key()` 取工作目录第一段 + 每 key 只投一票。
+  重跑后 137 → 143 条（新增 bootstrap / odds ratio / estimator / p-value / sample size / effect size，
+  0 变更 0 消失，说明底盘稳）；学科层 `statistics.json` 111 条（core 88 / software 22）。
+- **AMBIGUOUS 是领域相对的**：它对「threshold→听阈」这类跨领域错配是必要的齿，但对统计书的
+  regression / distribution / standard deviation 是反的（本学科译法稳定）。`--domain` 命中的词放行，
+  未启用学科时行为不变（回归兜底）。
+- 顺带修正：Ch18 起不再复用旧章 `glossary_meta.json`——直抄会把听力学/肥胖论文的词
+  （age-related hearing loss / construction worker）注入统计书，术语表与正文完全无关。
+- **尺子补齿两处**（都是书章假 FAIL 的老形状）：
+  * `preflight` 交互项枚举清单（`a Training × Dance b Dance × Animal c …`）豁免
+    E-段首残片 / H-续句未合并 —— 它是列表不是散文，p34-4 / p35-0 / p35-2 三块原本双 FAIL；
+  * `rules_check` 否定辖域内的因果词不算因果断言：「不造成预测力的损失」是 `without any
+    substantial loss` 的正当译法，原判据会把它当成加了因果（p24-5）。
+- 学到的东西：**术语回流不是「每篇跑一次」，而是「攒够 2–3 篇同类再跑 + 每 key 一票 + 学科分层」**。
+  单篇专名进全局底只会让底变脏；而分章书这种「一本书 19 个 work 目录」的布局，
+  任何按目录计票的聚合都会失真，必须先归一化来源再统计。
+
 ## v2.37 — 2026-12-09 · 书章批量（DSUR 第 4–10 章 7 章 674 页）：四条尺子 + 一处删块机制（规则 109/110）
 
 - 篇目：Discovering statistics using R（Field 2012，Zotero `K8AVLXMQ`）第 **4–10 章**，按章单独处理、

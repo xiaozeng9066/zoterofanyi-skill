@@ -1,0 +1,453 @@
+{
+ "meta": {
+  "note": "学科术语层，由 build_domain_glossary.py 从单篇/单书 glossary_meta 沉淀；autometa.py --domain <name> 时加载。core=学科概念，software=工具操作词。",
+  "domain": "statistics",
+  "source": "K8AVLXMQ",
+  "source_files": 9,
+  "entries": 110
+ },
+ "core": [
+  [
+   "aggregate",
+   "汇总"
+  ],
+  [
+   "alternative hypothesis",
+   "备择假设"
+  ],
+  [
+   "bar chart",
+   "条形图"
+  ],
+  [
+   "bias",
+   "偏倚"
+  ],
+  [
+   "boxplot",
+   "箱线图"
+  ],
+  [
+   "categorical variable",
+   "分类变量"
+  ],
+  [
+   "causation",
+   "因果"
+  ],
+  [
+   "central limit theorem",
+   "中心极限定理"
+  ],
+  [
+   "coding variable",
+   "编码变量"
+  ],
+  [
+   "column",
+   "列"
+  ],
+  [
+   "compute",
+   "计算"
+  ],
+  [
+   "continuous variable",
+   "连续变量"
+  ],
+  [
+   "covariance",
+   "协方差"
+  ],
+  [
+   "data editor",
+   "数据编辑器"
+  ],
+  [
+   "data set",
+   "数据集"
+  ],
+  [
+   "dataset",
+   "数据集"
+  ],
+  [
+   "degrees of freedom",
+   "自由度"
+  ],
+  [
+   "dependent variable",
+   "因变量"
+  ],
+  [
+   "descriptive statistics",
+   "描述统计"
+  ],
+  [
+   "dialog box",
+   "对话框"
+  ],
+  [
+   "dummy coding",
+   "虚拟编码"
+  ],
+  [
+   "error message",
+   "报错信息"
+  ],
+  [
+   "expected value",
+   "期望值"
+  ],
+  [
+   "factor",
+   "因子"
+  ],
+  [
+   "frequency",
+   "频数"
+  ],
+  [
+   "frequency distribution",
+   "频数分布"
+  ],
+  [
+   "further reading",
+   "延伸阅读"
+  ],
+  [
+   "graphical user interface",
+   "图形界面"
+  ],
+  [
+   "grouping variable",
+   "分组变量"
+  ],
+  [
+   "histogram",
+   "直方图"
+  ],
+  [
+   "hypothesis testing",
+   "假设检验"
+  ],
+  [
+   "independent",
+   "独立"
+  ],
+  [
+   "independent variable",
+   "自变量"
+  ],
+  [
+   "index",
+   "索引"
+  ],
+  [
+   "key terms",
+   "关键术语"
+  ],
+  [
+   "kurtosis",
+   "峰度"
+  ],
+  [
+   "level",
+   "水平"
+  ],
+  [
+   "levels",
+   "水平"
+  ],
+  [
+   "long format",
+   "长格式"
+  ],
+  [
+   "matrix",
+   "矩阵"
+  ],
+  [
+   "mean",
+   "均值"
+  ],
+  [
+   "median",
+   "中位数"
+  ],
+  [
+   "merge",
+   "合并"
+  ],
+  [
+   "missing value",
+   "缺失值"
+  ],
+  [
+   "missing values",
+   "缺失值"
+  ],
+  [
+   "mode",
+   "众数"
+  ],
+  [
+   "model",
+   "模型"
+  ],
+  [
+   "nominal",
+   "称名"
+  ],
+  [
+   "normal distribution",
+   "正态分布"
+  ],
+  [
+   "null hypothesis",
+   "零假设"
+  ],
+  [
+   "observation",
+   "观测"
+  ],
+  [
+   "one-tailed",
+   "单尾"
+  ],
+  [
+   "operator",
+   "运算符"
+  ],
+  [
+   "ordinal",
+   "顺序"
+  ],
+  [
+   "outlier",
+   "离群值"
+  ],
+  [
+   "parameter",
+   "参数"
+  ],
+  [
+   "population",
+   "总体"
+  ],
+  [
+   "power",
+   "功效"
+  ],
+  [
+   "predictor",
+   "预测变量"
+  ],
+  [
+   "probability",
+   "概率"
+  ],
+  [
+   "r commander",
+   "R Commander"
+  ],
+  [
+   "r environment",
+   "R 环境"
+  ],
+  [
+   "random variable",
+   "随机变量"
+  ],
+  [
+   "repeated measure",
+   "重复测量"
+  ],
+  [
+   "row",
+   "行"
+  ],
+  [
+   "sampling distribution",
+   "抽样分布"
+  ],
+  [
+   "sampling error",
+   "抽样误差"
+  ],
+  [
+   "scatterplot",
+   "散点图"
+  ],
+  [
+   "self-test",
+   "自测"
+  ],
+  [
+   "significance",
+   "显著性"
+  ],
+  [
+   "significance level",
+   "显著性水平"
+  ],
+  [
+   "skewness",
+   "偏度"
+  ],
+  [
+   "spreadsheet",
+   "电子表格"
+  ],
+  [
+   "statistic",
+   "统计量"
+  ],
+  [
+   "statistical model",
+   "统计模型"
+  ],
+  [
+   "statistical power",
+   "统计功效"
+  ],
+  [
+   "sum of squares",
+   "平方和"
+  ],
+  [
+   "test statistic",
+   "检验统计量"
+  ],
+  [
+   "transform",
+   "转换"
+  ],
+  [
+   "two-tailed",
+   "双尾"
+  ],
+  [
+   "type i error",
+   "第一类错误"
+  ],
+  [
+   "type ii error",
+   "第二类错误"
+  ],
+  [
+   "variable",
+   "变量"
+  ],
+  [
+   "variable name",
+   "变量名"
+  ],
+  [
+   "variables",
+   "变量"
+  ],
+  [
+   "variance",
+   "方差"
+  ],
+  [
+   "weighted mean",
+   "加权平均"
+  ],
+  [
+   "wide format",
+   "宽格式"
+  ]
+ ],
+ "software": [
+  [
+   "argument",
+   "参数"
+  ],
+  [
+   "assignment",
+   "赋值"
+  ],
+  [
+   "character",
+   "字符型"
+  ],
+  [
+   "console",
+   "控制台"
+  ],
+  [
+   "data frame",
+   "数据框"
+  ],
+  [
+   "dataframe",
+   "数据框"
+  ],
+  [
+   "export",
+   "导出"
+  ],
+  [
+   "import",
+   "导入"
+  ],
+  [
+   "load",
+   "加载"
+  ],
+  [
+   "logical",
+   "逻辑型"
+  ],
+  [
+   "loop",
+   "循环"
+  ],
+  [
+   "numeric",
+   "数值型"
+  ],
+  [
+   "object",
+   "对象"
+  ],
+  [
+   "package",
+   "包"
+  ],
+  [
+   "prompt",
+   "提示符"
+  ],
+  [
+   "script",
+   "脚本"
+  ],
+  [
+   "string",
+   "字符串"
+  ],
+  [
+   "subset",
+   "子集"
+  ],
+  [
+   "syntax",
+   "语法"
+  ],
+  [
+   "vector",
+   "向量"
+  ],
+  [
+   "working directory",
+   "工作目录"
+  ],
+  [
+   "workspace",
+   "工作空间"
+  ]
+ ]
+}

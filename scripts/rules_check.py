@@ -45,6 +45,10 @@ CAUSAL_NOISE = re.compile(r"决定性?因素?|决定作用|决定系数"
 # 「一定会」不算因果词：它只表示"必然发生"，出现在定义性句子里（DSUR ch08 p4-3
 # 「介于 0（结局不可能发生）与 1（结局一定会发生）之间」）时报的是假 FAIL。
 CAUSAL_ZH = ["导致", "引起", "造成", "致使", "使得", "决定", "必然"]
+# 否定辖域：应用到「不造成…损失」「避免引起…」这类表达上，因果词不算因果断言。
+# 只吞 1–2 个字的否定词 + 中文字符（不跨越标点），避免把「不…；因此导致」误连。
+NEG_SCOPE_CAUSAL = re.compile(
+    r"(?:不|没|没有|无|未|非|避免|防止|以免)[\u4e00-\u9fff]{0,6}?(?:导致|引起|造成|致使|使得|决定)")
 
 # ---- R1.4 限定词 / 否定 / 比较 ----
 # may 后面紧跟数字时是月份（"May 10, 2022" / "May 20, 2024"），不是情态动词。
@@ -214,7 +218,11 @@ def main():
         # R1.3
         if ASSOC_EN.search(en) and not CAUSAL_EN.search(en):
             zh_c = CAUSAL_NOISE.sub(" ", zh)
-            bad = [w for w in CAUSAL_ZH if w in zh_c]
+            # 否定辖域内的因果词不算因果断言：「不造成预测力的损失」「避免引起偏差」
+            # 表达的是「防止某后果」，恰恰不是原文缺因果词的反向错误（DSUR ch18 p24-5：
+            # without any substantial loss of predictive power）。
+            zc = NEG_SCOPE_CAUSAL.sub(" ", zh_c)
+            bad = [w for w in CAUSAL_ZH if w in zc]
             if bad:
                 add("R1.3", "FAIL", bid, f"原文为相关/预测表述，译文出现因果词 {bad}",
                     f"EN: {en[:110]} || ZH: {zh[:110]}")

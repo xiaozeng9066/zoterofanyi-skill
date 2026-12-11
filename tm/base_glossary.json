@@ -1,8 +1,8 @@
 {
  "meta": {
   "note": "跨篇基础术语底，由 build_base_glossary.py 从历史 glossary_meta.json 汇总；autometa.py 会按本篇正文命中情况裁剪后注入。冲突/解释型条目已剔除。",
-  "source_papers": 18,
-  "entries": 137
+  "source_papers": 33,
+  "entries": 143
  },
  "glossary": [
   [
@@ -44,6 +44,10 @@
   [
    "body mass index",
    "体质指数"
+  ],
+  [
+   "bootstrap",
+   "自助法"
   ],
   [
    "childhood obesity",
@@ -134,6 +138,10 @@
    "营养不良双重负担"
   ],
   [
+   "effect size",
+   "效应量"
+  ],
+  [
    "em algorithm",
    "EM 算法"
   ],
@@ -148,6 +156,10 @@
   [
    "estimate",
    "估计"
+  ],
+  [
+   "estimator",
+   "估计量"
   ],
   [
    "evidence",
@@ -330,6 +342,10 @@
    "职业噪声"
   ],
   [
+   "odds ratio",
+   "优势比"
+  ],
+  [
    "outcome",
    "结局"
   ],
@@ -344,6 +360,10 @@
   [
    "overweight/obesity",
    "超重/肥胖"
+  ],
+  [
+   "p-value",
+   "p 值"
   ],
   [
    "parametric",
@@ -460,6 +480,10 @@
   [
    "sample",
    "样本"
+  ],
+  [
+   "sample size",
+   "样本量"
   ],
   [
    "school canteen",

@@ -1127,8 +1127,10 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
 
 88. **确定性步骤必须一条命令跑完，禁止「跑一段→看输出→再跑一段」**：
     - 落地（v2.29 新增四个脚本/子命令，全部 0 token）：
-      * `autometa.py`：从 Zotero 条目取标题/期刊/DOI/年份 + 从 `tm/base_glossary.json`（467 条跨篇底）
+      * `autometa.py`：从 Zotero 条目取标题/期刊/DOI/年份 + 从 `tm/base_glossary.json`（143 条跨篇底）
         **按本篇正文命中裁剪**注入术语，替代「读首页 → 手写 40–180 条术语」。实测 BMC 篇命中 77 条。
+        `--domain <name>` 启用学科层（`tm/domains/<name>.json`），使该学科内译法稳定的词
+        （regression / distribution / standard deviation…）不再被 AMBIGUOUS 跳过（规则 111）。
       * `layout_probe.py`：版面自检，auto 档（重复块/段内重复尾/标题重复/空块/字符卫生）直接原地修，
         report 档（题注混正文/降部残片/续句未合并）只报 id，接在 `prepare` 里自动跑。
         **判据必须防误删**：dup-block 只对 para↔para 且包含比 ≥1.6 生效（早版把 title 和
@@ -1433,6 +1435,27 @@ Dimitrov 2026（19 页 / 11 图 3 表；翻译 11 块 + 审校 12 块；共 353 
        （「都没看懂」是 `none of this` 的正当译法）。
      教训：**书章里「看着像正文的代码/输出/因子水平」是假 FAIL 的最大来源**，每类都要在尺子上留齿，
      而不是逐条写 fix 掩盖。
+
+111. **术语表三层：全局底 / 学科层 / 单篇专名；单篇经验不许直接进全局底**（v2.38）
+     - 分层与归属：
+       * `tm/base_glossary.json` = 跨领域通用，门槛「**≥2 篇独立文献确认**」；
+       * `tm/domains/<domain>.json` = 学科层（一本书/一个领域沉淀），`autometa.py --domain` 启用；
+       * `<work>/glossary_meta.json` = 单篇专名（量表名/缩写/人名/R 函数），**不入任何底**。
+     - **一个 Zotero key 只投一票**：一本书拆成 ch01..ch19 后，每章都有 `glossary_meta.json` 且内容
+       几乎相同；按文件累加会让这本书拿 19 票，在多数票裁决里压过真正独立的其它文献。
+       `build_base_glossary.py` 必须先按 `(en, key)` 收敛，再按 key 投票（用 `_src_key` 取工作目录第一段，
+       不是 `f.parent.parent.name`——后者对分章目录会取到 `ch04`，把一本书当 19 篇）。
+     - **扫描必须认三种布局**：`KEY/work/`、`KEY/chNN/work/`、`KEY/chNN/<name>/work/`。
+       只扫 `*/work/` 会整本漏掉所有分章书（DSUR 19 章就这样一次都没被扫过，底里连 anova 都没有）。
+     - **不要用「删」处理歧义，用「档」**：R 操作词（console / script / data frame / workspace）对统计论文
+       无用、对 R 教程有用 → 标 `software` 档而不是丢弃；`autometa` 按正文命中裁剪，统计论文里不出现
+       console 就不会注入（沿用规则 82）。
+     - **`AMBIGUOUS` 是领域相对的**：它对「threshold→听阈 / residual→残差」这类跨领域错配是必要的齿，
+       但对统计书里的 regression / distribution / standard deviation 是反的（本学科译法稳定）。
+       所以 `--domain` 命中的词要放行，未启用学科的篇目行为保持不变（回归 16/16 兜底）。
+     - **回流不是每篇都跑**：单篇译完只更新该篇 `glossary_meta`；攒到 2–3 篇同类文献才跑一次
+       `build_base_glossary.py`（`--diff` 先看），学科层用 `build_domain_glossary.py --diff` 复核后再写。
+       冲突（本书内部同一 en 两种译法）一律丢弃不猜。
 
 
 ## 成本控制（Dimitrov 2026 实测：会话口径 ¥2.44/篇，19 页）

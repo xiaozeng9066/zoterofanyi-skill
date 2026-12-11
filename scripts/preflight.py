@@ -28,6 +28,19 @@ URL_SPLIT = re.compile(r"https?://\S+\s+(?:[\w-]+\.)+(?:com|org|uk|cn|net|edu|go
 HEAD_FRAG = re.compile(r"^(?:[a-z]{1,3}\s+){1,3}(?=[A-Z\u4e00-\u9fff])")
 TAIL_LETTER = re.compile(r"[.!?]\s*[a-z]$")
 TERM = re.compile(r"[.!?:;。！？：；\"”’)]\s*$")
+
+# 书里的「交互项枚举清单」是列表，不是散文：`a Training × Dance b Dance × Animal c …`
+# （DSUR 第 18 章 loglinear 一节，p34-4 / p35-0 / p35-2）。
+# 它们以单字母项目编号开头、整块由「编号 + 词串（× 或 + 连接）」串联，没有句末标点——
+# 正是 E-段首残片 和 H-续句未合并 会误杀的形状。必须在判据里留齿，而不是逐块写 fix。
+ENUM_MARK = re.compile(r"^[a-h]\s+[A-Za-z]")
+
+
+def is_enum(en: str) -> bool:
+    if not ENUM_MARK.match(en or ""):
+        return False
+    labels = set(re.findall(r"(?:^|[\s\)])([a-h])\s+(?=[A-Za-z])", en))
+    return len(labels) >= 2 and ("×" in en or r"\times" in en or " + " in en)
 REF_LIKE = re.compile(r"^(?:\d{1,3}\.\s|[A-Z][^.]{0,60}\(\d{4})")
 
 
@@ -146,7 +159,8 @@ def main():
                     or re.match(r"^(◂)?\s*(?:Fig\.|Figure|Table)\s*%s\s+(?:[A-Z][a-z]+\s*){1,4}[:.]" % _NUM, en))
         if b["kind"] == "para" and CAP_LIKE and len(en) > 400:
             add("BLOCK", "D-图注混入正文", bid, "长正文块以 Fig./Table 开头：图注被并进正文段（应挂回图块）")
-        if b["kind"] == "para" and HEAD_FRAG.match(en) and not b.get("no_translate"):
+        if (b["kind"] == "para" and HEAD_FRAG.match(en)
+                and not b.get("no_translate") and not is_enum(en)):
             # 长块且自带终止标点：残片是「上一段被排版切走」的尾巴，主体可译，
             # 不该按致命错误拦（实测 TRIPOD 声明：'in Epidemiology [STROBE]) …' 之后
             # 是一整段完整正文）。短块仍按 BLOCK，那是真的碎片段。
@@ -174,6 +188,10 @@ def main():
                     # `boot car`) 同样没有句末标点，而前一页末块是控制台输出 —— 两侧都被
                     # book_chapter_fix 钉成 no_translate 了，不该再按散文续句判 BLOCK。
                     if _codey or prev.get("no_translate") or b.get("no_translate"):
+                        last_para = b
+                        continue
+                    # 枚举清单（交互项列表）前后两块都没有句末标点，属正常
+                    if is_enum(prev.get("en")) or is_enum(en):
                         last_para = b
                         continue
                     if pp and cp and cp[0] - pp[-1] <= 1 and not TERM.search((prev.get("en") or "").rstrip()):

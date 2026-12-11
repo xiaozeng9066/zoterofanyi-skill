@@ -159,19 +159,37 @@ def present(term, text_low, text_raw):
     return t in text_raw
 
 
-def load_base():
+def load_base(domain=None):
+    """返回 (base_rows, domain_rows, domain_low)。
+
+    domain 层（tm/domains/<name>.json）存在的意义：统计书里 regression / distribution /
+    standard deviation 这些词被 AMBIGUOUS 一律跳过（因为跨领域译法会错配），
+    但对统计学科本身它们译法稳定。有了 --domain，这些词能被放行注入。
+    """
     p = SKILL / "tm" / "base_glossary.json"
-    if not p.is_file():
-        return []
-    try:
-        d = json.loads(p.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return []
     rows = []
-    for x in d.get("glossary") or []:
-        if isinstance(x, (list, tuple)) and len(x) >= 2:
-            rows.append((str(x[0]), str(x[1])))
-    return rows
+    if p.is_file():
+        try:
+            d = json.loads(p.read_text(encoding="utf-8-sig"))
+        except Exception:
+            d = {}
+        for x in d.get("glossary") or []:
+            if isinstance(x, (list, tuple)) and len(x) >= 2:
+                rows.append((str(x[0]), str(x[1])))
+
+    drows = []
+    if domain:
+        dp = SKILL / "tm" / "domains" / ("%s.json" % domain)
+        if dp.is_file():
+            try:
+                dd = json.loads(dp.read_text(encoding="utf-8-sig"))
+                for sec in ("core", "software"):
+                    for x in dd.get(sec) or []:
+                        if isinstance(x, (list, tuple)) and len(x) >= 2:
+                            drows.append((str(x[0]), str(x[1])))
+            except Exception:
+                pass
+    return rows, drows, {e.lower() for e, _ in drows}
 
 
 STOP = set("""the of and for with from that this these those have has been were was are is
@@ -236,6 +254,9 @@ def main():
     ap.add_argument("--item-key", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--max-terms", type=int, default=200)
+    ap.add_argument("--domain", default="",
+                    help="学科层名（tm/domains/<name>.json），如 statistics；"
+                         "启用后该学科内译法稳定的词不再被 AMBIGUOUS 跳过")
     a = ap.parse_args()
 
     W = Path(a.work).resolve()
@@ -279,10 +300,27 @@ def main():
 
     body = all_text(work) or pdf_text(W / "source.pdf", pages=0) or txt2
     low = body.lower()
-    base = load_base()
-    chosen, missing, skipped = [], [], []
+    base, domain_rows, domain_low = load_base(a.domain)
+    # 顺序：学科层先进（更贴本篇主题，先占住 max_terms 名额）；
+    # 同一 en 两处都有时，译法以跨篇底为准（更权威、保证跨篇一致）。
+    seq, idx = [], {}
+    for en, zh in domain_rows:
+        k = en.lower()
+        if k not in idx:
+            idx[k] = len(seq)
+            seq.append((en, zh))
     for en, zh in base:
-        if en.lower() in AMBIGUOUS or en.lower() in AMBIGUOUS_MULTI:
+        k = en.lower()
+        if k in idx:
+            seq[idx[k]] = (en, zh)
+        else:
+            idx[k] = len(seq)
+            seq.append((en, zh))
+
+    chosen, missing, skipped = [], [], []
+    for en, zh in seq:
+        # 学科层内的词，译法在本学科稳定，不受「跨领域歧义」这条限制
+        if (en.lower() in AMBIGUOUS or en.lower() in AMBIGUOUS_MULTI) and en.lower() not in domain_low:
             skipped.append(en)
             continue
         if present(en, low, body):
