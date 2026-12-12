@@ -624,6 +624,47 @@ def _attach_via_sqlite(item_key, file_path, filename, title):
         con.close()
 
 
+def note_heading(note_html):
+    """从笔记正文取首个 h1/h2 当标题（Zotero note 没有 title 字段，只能从正文认）。"""
+    m = re.search(r"<h[12][^>]*>(.*?)</h[12]>", note_html or "", re.S)
+    return re.sub(r"<[^>]+>", "", m.group(1)).strip() if m else ""
+
+
+def prune_same_heading_notes(item_key, headings):
+    """删掉父条目下「正文首标题命中 headings」的旧笔记，返回被删 key 列表。
+
+    为什么需要（v2.48，Ch11 重交实测）：note 没有 --replace，每重交一次就多一条同名笔记，
+    三次重交堆了 3 条，页面数/修订数各写各的，Zotero 里互相矛盾。
+
+    **闸门：标题必须含章节号（ch04 / ch11 这类）才允许按它删**。2026-12-12 实测事故：
+    ch04–ch10 的备注标题都叫「Field et al., 2012 中英对照说明」，按标题删会一次干掉 7 条
+    别的章节的笔记。没有章节号的通用标题一律不删——宁可留重复，不可误删。
+    """
+    want = set()
+    for h in headings:
+        h = (h or "").strip()
+        if h and re.search(r"ch\s*\d+", h, re.I):
+            want.add(h)
+    if not want:
+        return []
+    out = []
+    try:
+        kids = children_of(item_key)
+    except ZoteroError:
+        return []
+    for c in kids:
+        d = c.get("data") or c
+        if d.get("itemType") != "note":
+            continue
+        if note_heading(d.get("note")) in want:
+            try:
+                delete_item(d.get("key"))
+                out.append(d.get("key"))
+            except ZoteroError:
+                pass
+    return out
+
+
 def create_note(item_key, title, text):
     """建笔记：Local API 优先，sqlite 兜底。"""
     if local_api_status()["ok"]:
@@ -920,6 +961,7 @@ def main():
     p = sub.add_parser("attach"); p.add_argument("key"); p.add_argument("file")
     p.add_argument("--title"); p.add_argument("--filename"); p.add_argument("--replace", action="store_true")
     p = sub.add_parser("note"); p.add_argument("key"); p.add_argument("--title"); p.add_argument("--text-file")
+    p.add_argument("--replace", action="store_true", help="先删同名（正文首标题）旧笔记再建")
     p = sub.add_parser("children"); p.add_argument("key")
     p = sub.add_parser("verify"); p.add_argument("key")
     p = sub.add_parser("delete"); p.add_argument("key")
@@ -949,7 +991,16 @@ def main():
                              ensure_ascii=False, indent=2)); return 0
         if a.cmd == "note":
             body = open(a.text_file, encoding="utf-8").read() if a.text_file else sys.stdin.read()
-            print(json.dumps(create_note(a.key, a.title or "", body), ensure_ascii=False, indent=2)); return 0
+            pruned = []
+            if a.replace:
+                # 笔记的实际标题是正文首个 # 行；只按 --title 匹配会永远匹配不上。
+                h1 = next((ln[2:].strip() for ln in (body or "").splitlines()
+                           if ln.startswith("# ")), "")
+                pruned = prune_same_heading_notes(a.key, [a.title or "", h1])
+            r = create_note(a.key, a.title or "", body)
+            if pruned:
+                r["pruned"] = pruned
+            print(json.dumps(r, ensure_ascii=False, indent=2)); return 0
         if a.cmd == "children":
             print(json.dumps(children_of(a.key), ensure_ascii=False, indent=2)); return 0
         if a.cmd == "verify":

@@ -929,7 +929,8 @@ def write_project_note(path, work, out_pdf, a, extra):
     pdf = Path(out_pdf) if out_pdf else None
     size = ("%.2f MB" % (pdf.stat().st_size / 1048576)) if pdf and pdf.is_file() else "?"
     lines = [
-        "# %s 中英对照说明" % (a.label or Path(work).name),
+        "# %s 中英对照说明%s" % (Path(work).name,
+                                " · %s" % a.label if a.label else ""),
         "",
         "- 条目 / 工作区：`%s` ｜ `%s`" % (a.item_key or "-", Path(work).name),
         "- 成品：`%s`（%s 页 / %s）" % (pdf.name if pdf else "-", extra.get("pages", "?"), size),
@@ -1113,14 +1114,19 @@ def cmd_deliver(a):
         if obj3.get("skipped"):
             extra["att"] = "%s（已存在，%s）" % (att, obj3["skipped"])
         note = Path(a.note_file).resolve() if a.note_file else (reports / "项目备注.md")
-        if not note.is_file():
+        if not a.note_file:
             # 每篇都自动写一份项目备注（用户习惯在 Zotero 里看这条笔记）。内容是脚本
             # 已经算出来的全部结论，不该再让模型照着报告手抄一遍（v2.30 / 规则 94）。
+            # **每次交付都重算**（v2.48）：旧版 `if not note.is_file()` 只在缺失时写，
+            # 于是 Ch11 重交后备注仍写「67 页 / 142 修订 / ch11_双语.pdf」，
+            # 而实际成品是 69 页 / 167 修订 / DSUR_Ch11_bilingual_zh_en.pdf，
+            # Zotero 里三条笔记各说各话。
             write_project_note(note, W, out_pdf, a, extra)
         if note.is_file():
             rc4, out4 = sh([PY, HERE / "zotero_api.py", "note", a.item_key,
                             "--title", (a.label or W.name) + " 中英对照说明",
-                            "--text-file", note], tail=4, needed=False)
+                            "--text-file", note] + (["--replace"] if a.replace else []),
+                           tail=4, needed=False)
             try:
                 extra["note"] = (json.loads(out4) or {}).get("note_key") or "已写"
             except Exception:
