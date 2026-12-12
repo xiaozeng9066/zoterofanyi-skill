@@ -8,6 +8,21 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.47 — 2026-12-12 · 别名表双严格度 + M11 句式陷阱（规则 117）
+
+- 改动：`tm/lexicon/aliases.json` 升 v2，新增 `strict` 语义与 `pattern_traps` 数组；
+  `scripts/mt_health.py` 的 M10 支持 strict 条目、新增 **M11**（数据驱动句式陷阱）、
+  M10/M11 统一跳过参考文献块（补 APA 判据）。无流水线接口变化。
+- 落地 Ch12 四条：`pints→盎司`、`date→葡萄干`、`general linear model→广义线性模型` 为 strict 术语，
+  `both 并列错位` 为 pattern_trap。
+- 实测（不重跑流水线，直接对已存文件比对）：Ch12 原始 MT 稿命中 5 条（pint 2 块 / date 1 块 /
+  GLM 3 块 / both 1 块 / output 2 块），终稿仅剩 1 条历史遗留；Ch11 终稿 4→3 条（剔除误性别名）。
+  黄金集 **16/16 PASS**。
+- 学到：①「并存才报」会漏掉最该报的错——整章统一错误时标准译法不在场；
+  ②新判据上线第一件事是跑旧条目找假阳（`斜率同质性假设` 白报 4 块/章）；
+  ③句法错误（both 少一个成分）只能靠窄正则，且必须收窄到放过「既…又…」；
+  ④术语判据要豁免参考文献标题，否则会去改不该译的东西。
+
 ## v2.46 — 2026-12-12 · DSUR 第 12 章（Factorial ANOVA）交付 + 试验 4：机械类归零验证（规则 116）
 
 - 篇目：DSUR 第 **12 章 Factorial ANOVA（GLM 3）**，1.7 MB → **103 页**双语（6.42 MB），

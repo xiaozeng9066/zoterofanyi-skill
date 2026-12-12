@@ -207,14 +207,16 @@ def main():
     findings, flagged = [], {}
     stats = {"structural": 0, "prose": 0}
 
-    # 术语别名表（M10 章内一致性），缺省读 skill 自带的 tm/lexicon/aliases.json
-    alias_entries = []
+    # 术语别名表（M10 章内一致性）+ 句式陷阱表（M11），缺省读 skill 自带的 tm/lexicon/aliases.json
+    alias_entries, pattern_traps = [], []
     _al = a.aliases or str(Path(__file__).resolve().parent.parent / "tm" / "lexicon" / "aliases.json")
     if _al and Path(_al).is_file():
         try:
-            alias_entries = json.loads(Path(_al).read_text(encoding="utf-8-sig")).get("entries") or []
+            _doc = json.loads(Path(_al).read_text(encoding="utf-8-sig"))
+            alias_entries = _doc.get("entries") or []
+            pattern_traps = _doc.get("pattern_traps") or []
         except Exception:
-            alias_entries = []
+            alias_entries, pattern_traps = [], []
 
     # 人工确认清单：有些"译文=原文"是**正确**行为（纯代码 / R 输出 / 包名列表 / URL），
     # 但 pass_code 与 is_structural 是两套判据，不一致时会互咬。与其把两套判据调到一样
@@ -236,6 +238,26 @@ def main():
         f.update({k: (v[:130] if isinstance(v, str) else v) for k, v in kw.items()})
         findings.append(f)
         flagged.setdefault(bid, []).append(code)
+
+    # 参考文献块：按规定不译，术语/句式类判据一律不看（与 audit_document.py 同口径）。
+    # 两套判据并用：audit_document 抓「序号. 作者姓」式条目；本处再补作者—年份制（APA），
+    # 因为实测漏网案例是 DSUR ch11 p36-4 的 APA 文献标题
+    # "Introducing ANOVA and ANCOVA: A GLM approach" 被译作「一种广义线性模型方法」。
+    ref_ids = set()
+    try:
+        from audit_document import _looks_like_refs
+    except Exception:
+        _looks_like_refs = lambda t: False
+
+    def _ref_like(en):
+        if not en:
+            return False
+        if _looks_like_refs(en):
+            return True
+        apa = re.findall(r"[A-Z][a-zA-Z\-]+,\s+[A-Z]\.", en)
+        return len(apa) >= 2 and len(re.findall(r"\b(?:19|20)\d{2}\b", en)) >= 3
+
+    ref_ids = {b.get("id") for b in blocks if _ref_like(b.get("en") or "")}
 
     for b in blocks:
         bid = b.get("id") or ""
@@ -312,31 +334,72 @@ def main():
             add("WARN", "M9", bid, f"译文自我重复：「{rep}」", zh=zh)
 
     # ── M10 章内术语一致性 ──────────────────────────────────────────────
-    # 沉淀自历史审校修订（tm/lexicon/aliases.json）。只在**同一章内标准译法与别名并存**时
-    # 报 WARN：这才是真缺陷（章内不统一）。整章只用别名不报——那可能是全书风格。
-    # 不自动改写：别名常是「看起来也对」的说法（均数 / 均值），由审校裁决。
+    # 沉淀自历史审校修订（tm/lexicon/aliases.json）。两种严格度：
+    #  ① 默认（风格别名，如「均数/均值」）：只在**同一章内标准译法与别名并存**时报 WARN——
+    #     这才是真缺陷（章内不统一）。整章只用别名不报，那可能是全书风格。
+    #  ② strict=true（确证误译，如 pints→「盎司」）：别名本身即错，出现就报，不要求标准译法在场。
+    #     这类条目必须带 note 说明为什么错，且必须是能一眼判死的词。
+    # 一律只报 WARN、不自动改写：由审校裁决。
     for ent in alias_entries:
         key = ent.get("key") or ent.get("canonical") or ""
         can = ent.get("canonical") or ""
         if not key or not can:
             continue
-        got_can, got_al = [], []
+        strict = bool(ent.get("strict"))
+        got_can, got_al, hit_names = [], [], set()
         for b in blocks:
             zh = b.get("zh") or ""
             if not zh:
                 continue
             bid = b.get("id") or ""
+            if bid in ref_ids:
+                continue
             if can in zh:
                 got_can.append(bid)
-            hit = any(al and al != can and al in zh for al in (ent.get("aliases") or []))
+            hit = False
+            for al in (ent.get("aliases") or []):
+                if al and al != can and al in zh:
+                    hit = True
+                    hit_names.add(al)
             if not hit:
-                hit = any(re.search(rx, zh) for rx in (ent.get("alias_re") or []))
+                for rx in (ent.get("alias_re") or []):
+                    if re.search(rx, zh):
+                        hit = True
             if hit:
                 got_al.append(bid)
-        if got_can and got_al:
-            add("WARN", "M10", got_al[0],
-                f"章内术语不一致「{key}」：标准「{can}」{len(got_can)} 块 / 别名 {len(got_al)} 块",
-                alias_blocks=", ".join(got_al[:8]))
+        if not got_al or not (got_can or strict):
+            continue
+        if strict and not got_can:
+            msg = (f"疑似误译「{key}」{len(got_al)} 块用了「{'／'.join(sorted(hit_names)) or '别名'}」，"
+                   f"全章无标准译法「{can}」")
+        else:
+            msg = f"章内术语不一致「{key}」：标准「{can}」{len(got_can)} 块 / 别名 {len(got_al)} 块"
+        note = (ent.get("note") or "").strip()
+        if note and strict:
+            msg += f"｜{note}"
+        add("WARN", "M10", got_al[0], msg, alias_blocks=", ".join(got_al[:8]))
+
+    # ── M11 句式陷阱 ────────────────────────────────────────────────────
+    # 数据驱动（aliases.json 的 pattern_traps）。只收「译文表面就能判错」的窄模式：
+    # en_re 与 zh_bad_re 同时命中才报，宁可漏不可假阳（假阳会把审校变成噪声过滤器）。
+    for trap in pattern_traps:
+        en_re, bad_re, tkey = trap.get("en_re"), trap.get("zh_bad_re"), trap.get("key") or ""
+        if not en_re or not bad_re:
+            continue
+        hit_ids = []
+        for b in blocks:
+            en = b.get("en") or b.get("caption_en") or ""
+            zh = b.get("zh") or b.get("caption_zh") or ""
+            if not en or not zh:
+                continue
+            if (b.get("id") or "") in ref_ids:
+                continue
+            if re.search(en_re, en, re.I) and re.search(bad_re, zh):
+                hit_ids.append(b.get("id") or "")
+        if hit_ids:
+            add("WARN", "M11", hit_ids[0],
+                f"句式陷阱「{tkey}」命中 {len(hit_ids)} 块：{trap.get('msg', '')}",
+                alias_blocks=", ".join(hit_ids[:8]))
 
     n_block = sum(1 for f in findings if f["level"] == "BLOCK")
     n_warn = sum(1 for f in findings if f["level"] == "WARN")

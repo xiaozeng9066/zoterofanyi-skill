@@ -1,17 +1,17 @@
 {
- "version": "v1",
+ "version": "v2",
  "created": "2026-12-12",
- "note": "术语别名表：沉淀自历史审校修订，供 mt_health.py 的 M8「章内一致性」判据使用。判据只在**同一章内两种说法并存**时报 WARN（说明章内不统一）；整章统一使用别名（例如全书都用「均数」）不报，那是风格不是错。别名不自动改写，只提示，由审校裁决。 factor 已移除：本书同时存在「设计里的因素」与「R 里的因子」两种合法语境，强制统一会破坏其中一种。",
+ "updated": "2026-12-12",
+ "note": "术语别名表 + 句式陷阱表：沉淀自历史审校修订，供 mt_health.py 的 M10「章内一致性」与 M11「句式陷阱」判据使用。两种严格度：①默认（风格别名，如「均数/均值」）只在**同一章内标准译法与别名并存**时报 WARN，整章统一用别名不报（那是风格不是错）；②strict=true（确证误译，如 pints→「盎司」）别名本身即错，出现就报，不要求标准译法在场——这类条目必须带 note 说明为什么错，并且必须是能一眼判死的词。全部条目一律只报 WARN、不自动改写，由审校裁决。factor 已移除：本书同时存在「设计里的因素」与「R 里的因子」两种合法语境，强制统一会破坏其中一种。",
  "entries": [
   {
    "key": "homogeneity of regression slopes",
    "canonical": "回归斜率同质性",
    "aliases": [
     "回归斜率齐性",
-    "回归斜率的齐性",
-    "斜率同质性假设",
-    "斜率齐性假设"
+    "回归斜率的齐性"
    ],
+   "note": "「斜率同质性假设」是假设的正式名称，算对，已从别名中剔除（原先误当别名，ch11 每章都白报 4 块）。",
    "source": "DSUR ch11，术语表定「同质性」，本地 MT 输出「齐性」8 处"
   },
   {
@@ -95,6 +95,47 @@
     "2\\s*型\\s*平方和"
    ],
    "source": "DSUR ch11，Type II 应作「II型」而非保留英文"
+  },
+  {
+   "key": "pint",
+   "canonical": "品脱",
+   "aliases": [
+    "盎司"
+   ],
+   "strict": true,
+   "note": "pint 是容量单位「品脱」（啤酒计量），不是重量单位。译成「盎司」会让本章全部饮酒量数据失真。",
+   "source": "DSUR ch12，本地 MT 有 8 块把 pints 译成「盎司」（图 12.8、p44 附近）"
+  },
+  {
+   "key": "date",
+   "canonical": "椰枣／约会对象",
+   "aliases": [
+    "葡萄干",
+    "枣椰子"
+   ],
+   "strict": true,
+   "note": "date 在本章只有两个意思：约会对象（date night 语境）或椰枣（干果）。「葡萄干」是 raisin，与 date 无关，出现即误译。",
+   "source": "DSUR ch12，有一处 date 被译成「葡萄干」"
+  },
+  {
+   "key": "general linear model",
+   "canonical": "一般线性模型",
+   "aliases": [
+    "广义线性模型",
+    "通用线性模型"
+   ],
+   "strict": true,
+   "note": "general linear model（一般线性模型，就是普通最小二乘回归）≠ generalized linear model（广义线性模型，logistic/泊松那一族）。本章讲的是前者，译成「广义」是术语级错误。",
+   "source": "DSUR ch12，4 块把 general linear model 译成「广义线性模型」"
+  }
+ ],
+ "pattern_traps": [
+  {
+   "key": "both 并列/否定错位",
+   "en_re": "\\bboth\\b",
+   "zh_bad_re": "既(?!然)(?![^。！？]{0,20}又)",
+   "msg": "英文有 both，译文出现单用的「既」而没有「又…」配对——多半是把 both A and B 压成了「既 A」，「两者／都」这层意思丢了。回到 both 所辖的两个成分重译整句。",
+   "source": "DSUR ch12 p44-3：both no alcohol and 2 pints 译作「既无酒精」，both 的两个成分被并成一个"
   }
  ]
 }
