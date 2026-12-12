@@ -145,6 +145,12 @@ def term_drift(en, zh, glossary, skip_self=True):
             continue
         if skip_self and e.lower() == z.strip().lower():
             continue
+        # 纯大写缩写（ANCOVA / ANOVA / SPSS）豁免：中文出版体例允许保留缩写，
+        # 「原文有缩写、译文也有缩写」不是漂移。真错是「缩写被误译成中文别名」
+        # （协变量分析 / 正态回归），那类由 M10 用 tm/lexicon/aliases.json 精确抓。
+        # DSUR ch11 实测：这一条豁免掉 42 条噪音（占全部 WARN 的 41%）。
+        if re.fullmatch(r"[A-Z][A-Z0-9\-]{2,}", e):
+            continue
         if not re.search(r"(?<![A-Za-z])" + re.escape(e.lower()) + r"(?![A-Za-z])", low_en):
             continue
         cands = [c for c in re.split(r"[/／、]", z) if c.strip()]
@@ -186,6 +192,7 @@ def main():
     ap.add_argument("--ratio-warn", type=float, default=0.16)
     ap.add_argument("--ratio-max", type=float, default=0.55)
     ap.add_argument("--latin-max", type=float, default=0.35)
+    ap.add_argument("--aliases", default="", help="术语别名表（默认 tm/lexicon/aliases.json）")
     ap.add_argument("--limit", type=int, default=40)
     a = ap.parse_args()
 
@@ -199,6 +206,15 @@ def main():
 
     findings, flagged = [], {}
     stats = {"structural": 0, "prose": 0}
+
+    # 术语别名表（M10 章内一致性），缺省读 skill 自带的 tm/lexicon/aliases.json
+    alias_entries = []
+    _al = a.aliases or str(Path(__file__).resolve().parent.parent / "tm" / "lexicon" / "aliases.json")
+    if _al and Path(_al).is_file():
+        try:
+            alias_entries = json.loads(Path(_al).read_text(encoding="utf-8-sig")).get("entries") or []
+        except Exception:
+            alias_entries = []
 
     # 人工确认清单：有些"译文=原文"是**正确**行为（纯代码 / R 输出 / 包名列表 / URL），
     # 但 pass_code 与 is_structural 是两套判据，不一致时会互咬。与其把两套判据调到一样
@@ -294,6 +310,33 @@ def main():
         rep = self_repeat(zh)
         if rep:
             add("WARN", "M9", bid, f"译文自我重复：「{rep}」", zh=zh)
+
+    # ── M10 章内术语一致性 ──────────────────────────────────────────────
+    # 沉淀自历史审校修订（tm/lexicon/aliases.json）。只在**同一章内标准译法与别名并存**时
+    # 报 WARN：这才是真缺陷（章内不统一）。整章只用别名不报——那可能是全书风格。
+    # 不自动改写：别名常是「看起来也对」的说法（均数 / 均值），由审校裁决。
+    for ent in alias_entries:
+        key = ent.get("key") or ent.get("canonical") or ""
+        can = ent.get("canonical") or ""
+        if not key or not can:
+            continue
+        got_can, got_al = [], []
+        for b in blocks:
+            zh = b.get("zh") or ""
+            if not zh:
+                continue
+            bid = b.get("id") or ""
+            if can in zh:
+                got_can.append(bid)
+            hit = any(al and al != can and al in zh for al in (ent.get("aliases") or []))
+            if not hit:
+                hit = any(re.search(rx, zh) for rx in (ent.get("alias_re") or []))
+            if hit:
+                got_al.append(bid)
+        if got_can and got_al:
+            add("WARN", "M10", got_al[0],
+                f"章内术语不一致「{key}」：标准「{can}」{len(got_can)} 块 / 别名 {len(got_al)} 块",
+                alias_blocks=", ".join(got_al[:8]))
 
     n_block = sum(1 for f in findings if f["level"] == "BLOCK")
     n_warn = sum(1 for f in findings if f["level"] == "WARN")

@@ -535,7 +535,9 @@ def write_packets(work, meta_path, qa_p, rules_p, health_p=None):
              "> fix 格式：{\"fixes\":[{\"id\":\"块id\",\"edits\":[{\"find\":\"原文片段\",\"replace\":\"改后\","
              "\"reason\":\"一句理由\",\"severity\":\"high|mid|low\"}]}]}；find 必须在 zh 中**唯一出现**。", "",
              "> 硬规则：数字/百分比/单位/p 值/DOI 与原文完全一致；上标 ^{n} 原样；不改 en；"
-             "不整段重写（除非错得离谱）；机构名与 dB/kHz 等保留英文属正常。", ""]
+             "不整段重写（除非错得离谱）；机构名与 dB/kHz 等保留英文属正常。", "",
+             "> **不要报中英/中数之间的空格**：已由 `zh_normalize.py` 按规则统一（汉字与拉丁词、"
+             "数字之间恒为一个半角空格）。这类修订纯属浪费审校预算（规则 115）。", ""]
 
         flagged = [(i, by_id.get(i.get("id") or "")) for i in items]
         flagged = [(i, f) for i, f in flagged if f]
@@ -623,6 +625,15 @@ def cmd_check(a):
     sh([PY, HERE / "translate.py", "merge", skel_fn, "--chunks", chunks,
         "--out", bil, "--cache", work / "cache.jsonl"], tail=4)
 
+    # 合并后立刻做确定性规整：汉字与拉丁词/数字之间的空格是**纯规则**能定的部分，
+    # 交给审校只会每块多一条无意义 WARN。DSUR ch11 实测：不规整时 477 处缺空格，
+    # 审校花 133 条修订只修掉一部分，仍剩 261 处进成品（规则 115）。幂等，可重跑。
+    if a.no_normalize:
+        print("  · 跳过中文规整（--no-normalize）")
+    else:
+        print("  · 中文规整（中英/中数空格，纯规则）")
+        sh([PY, HERE / "zh_normalize.py", bil], tail=2, needed=False)
+
     print("\n[2/5] QA")
     sh([PY, HERE / "qa.py", bil, "--out", reports / "qa.json"], tail=3, needed=False)
 
@@ -704,6 +715,9 @@ def cmd_finish(a):
     else:
         print("  没有 fix 文件，直接沿用合并结果")
         fixed.write_text(bil.read_text(encoding="utf-8"), encoding="utf-8")
+
+    print("\n[2/5] 中文规整（apply 之后再补一次中英/中数空格，幂等）")
+    sh([PY, HERE / "zh_normalize.py", fixed], tail=2, needed=False)
 
     print("\n[2/5] 脚注索引")
     sh([PY, HERE / "build_fn_index.py", fixed, "--out", final,
@@ -1159,6 +1173,8 @@ def main():
     c.add_argument("--work", required=True)
     c.add_argument("--per-chunk", type=int, default=20)
     c.add_argument("--allow-partial", action="store_true", help="允许译文不全时强行合并（不推荐）")
+    c.add_argument("--no-normalize", action="store_true",
+                   help="跳过中文空格规整（仅用于重跑存量章：旧 fix 的 find 基于未规整文本）")
     c.set_defaults(func=cmd_check)
 
     f = sub.add_parser("finish", help="应用修订 -> Gate 2 -> 生成并校验 PDF")

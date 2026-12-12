@@ -1,0 +1,77 @@
+{
+  "version": "v1",
+  "created": "2026-12-12",
+  "note": "术语别名表：沉淀自历史审校修订，供 mt_health.py 的 M8「章内一致性」判据使用。判据只在**同一章内两种说法并存**时报 WARN（说明章内不统一）；整章统一使用别名（例如全书都用「均数」）不报，那是风格不是错。别名不自动改写，只提示，由审校裁决。",
+  "entries": [
+    {
+      "key": "homogeneity of regression slopes",
+      "canonical": "回归斜率同质性",
+      "aliases": ["回归斜率齐性", "回归斜率的齐性", "斜率同质性假设", "斜率齐性假设"],
+      "source": "DSUR ch11，术语表定「同质性」，本地 MT 输出「齐性」8 处"
+    },
+    {
+      "key": "mean",
+      "canonical": "均值",
+      "aliases": ["均数"],
+      "source": "DSUR ch11，mean 统一为「均值」"
+    },
+    {
+      "key": "adjusted mean",
+      "canonical": "调整均值",
+      "aliases": ["调整后均值", "调整后组均值", "调整后的均值", "调整后组均数"],
+      "source": "DSUR ch11，adjusted mean 统一为「调整均值」"
+    },
+    {
+      "key": "ANCOVA",
+      "canonical": "协方差分析",
+      "aliases": ["协变量分析", "协变分析"],
+      "allow_once": "协方差分析（ANCOVA）",
+      "source": "DSUR ch11，本地 MT 把 ANCOVA 误作「协变量分析」；首次出现允许括注缩写"
+    },
+    {
+      "key": "Viagra",
+      "canonical": "Viagra",
+      "aliases": ["伟哥", "万艾可"],
+      "source": "DSUR ch11，药名保留英文（与 R 数据集列名一致）"
+    },
+    {
+      "key": "ordinary regression",
+      "canonical": "普通回归",
+      "aliases": ["正态回归", "寻常回归"],
+      "source": "DSUR ch11，ordinary least squares regression 被误作「正态回归」"
+    },
+    {
+      "key": "factor",
+      "canonical": "因子",
+      "aliases": ["因素", "因子变量"],
+      "note": "factor() 作为代码时保留英文，不在此列",
+      "source": "DSUR ch11"
+    },
+    {
+      "key": "calendar",
+      "canonical": "日历",
+      "aliases": ["历法"],
+      "source": "DSUR ch11，elephant calendar 被误作「大象历法」"
+    },
+    {
+      "key": "variability",
+      "canonical": "变异",
+      "aliases": ["变异性"],
+      "note": "仅在「数据变异性量」这类生造叠词时提示",
+      "source": "DSUR ch11"
+    },
+    {
+      "key": "output (with number)",
+      "canonical": "输出",
+      "alias_re": ["结果\\s*\\d+\\.\\d+"],
+      "note": "只在「结果 11.5」这类 R 输出编号处判；正文里的普通「结果」不在此列",
+      "source": "DSUR ch11，Output 11.x 有块译「输出」、有块译「结果」"
+    },
+    {
+      "key": "type II/III sums of squares",
+      "canonical": "II型平方和",
+      "alias_re": ["Type\\s*II\\s*(?:平方和|SS)", "2\\s*型\\s*平方和"],
+      "source": "DSUR ch11，Type II 应作「II型」而非保留英文"
+    }
+  ]
+}
