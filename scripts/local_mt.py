@@ -133,9 +133,23 @@ CODE_MARK = re.compile(
 
 def is_pure_code(en):
     """只有「确实是代码」的块才照抄：R 赋值 / install / library / 控制台输入。
-    R 输出的标签是应该翻译的（Fixed effects: -> 固定效应：），不在其列。"""
+    R 输出的标签是应该翻译的（Fixed effects: -> 固定效应：），不在其列。
+
+    v2.44（Ch11 实测）：**「代码 + 说明」混排块不能整块钉回**。本章 p32-5 原文是
+    `n<-c(9,8,13) then we can approximate the standard deviations ...`，整块照抄等于整句漏译。
+    所以先剔掉代码行、数剩下的自然语言词：≥12 个实词就判混排，交给模型译（代码由 qa 的数字/标识符校验兜）。
+    """
     en = en or ""
     if not PURE_CODE.search(en):
+        return False
+    prose = 0
+    for line in en.splitlines():
+        s = line.strip()
+        if not s or s.startswith((">", "+")) or "<-" in s:
+            continue
+        t = re.sub(r"[A-Za-z_][\w.]*\s*[\(\[]", " ", s)   # 去掉函数调用名
+        prose += len(re.findall(r"[A-Za-z]{2,}", t))
+    if prose >= 12:
         return False
     # 有一句以上真正的散文词就不算纯代码（防止"正文里提到 lm()"被照抄）
     return len(re.findall(r"[A-Za-z]{2,}", en)) < 60

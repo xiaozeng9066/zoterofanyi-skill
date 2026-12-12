@@ -200,7 +200,22 @@ def main():
     findings, flagged = [], {}
     stats = {"structural": 0, "prose": 0}
 
+    # 人工确认清单：有些"译文=原文"是**正确**行为（纯代码 / R 输出 / 包名列表 / URL），
+    # 但 pass_code 与 is_structural 是两套判据，不一致时会互咬。与其把两套判据调到一样
+    # （Ch11 实测：13/17 条 BLOCK 都是这类），不如让人一次性确认、脚本记住理由。
+    accept = {}
+    ap_path = Path(a.bilingual).with_name("mt_accept.json")
+    if ap_path.is_file():
+        try:
+            accept = json.loads(ap_path.read_text(encoding="utf-8-sig")).get("accepted") or {}
+        except Exception:
+            accept = {}
+
     def add(level, code, bid, msg, **kw):
+        if bid in accept and accept[bid].get("codes") and code in accept[bid]["codes"]:
+            findings.append({"level": "ACCEPT", "code": code, "id": bid,
+                             "msg": "人工确认保留：" + (accept[bid].get("why") or "")})
+            return
         f = {"level": level, "code": code, "id": bid, "msg": msg}
         f.update({k: (v[:130] if isinstance(v, str) else v) for k, v in kw.items()})
         findings.append(f)
@@ -233,7 +248,9 @@ def main():
         # 绝对截断兜底：英文是完整长句、中文却只剩几个字。这一条不受比例判据影响，
         # 因为它是本地小模型最危险的失败形态（整段丢内容），比比例更硬。
         # 但代码块/输出块/表格本来就没有多少汉字，必须先排除。
-        if not struct and cjk_len(zh) < 20 and len(LATIN_WORD.findall(en)) >= 10:
+        # 词数门槛 ≥25：Ch11 实测 p10-6（EN 82 字符 ≈14 词、ZH 41 字）被误判为"只剩 17 字"，
+        # 短句本来就不该用绝对截断判据——真截断（Ch19 p22-0「手术）。」）EN 都是 25 词以上的长段。
+        if not struct and cjk_len(zh) < 12 and len(LATIN_WORD.findall(en)) >= 25:
             add("BLOCK", "M7b", bid, f"译文只剩 {cjk_len(zh)} 个汉字，整段内容丢失", en=en, zh=zh)
             continue
 
@@ -280,10 +297,12 @@ def main():
 
     n_block = sum(1 for f in findings if f["level"] == "BLOCK")
     n_warn = sum(1 for f in findings if f["level"] == "WARN")
+    n_accept = sum(1 for f in findings if f["level"] == "ACCEPT")
     out = {
         "counts": {"blocks": len(blocks), "structural": stats["structural"],
                    "prose": stats["prose"], "findings": len(findings),
-                   "BLOCK": n_block, "WARN": n_warn, "flagged_blocks": len(flagged)},
+                   "BLOCK": n_block, "WARN": n_warn, "ACCEPT": n_accept,
+                   "flagged_blocks": len(flagged)},
         "flagged": sorted(flagged.items()),
         "findings": findings,
     }
@@ -291,7 +310,7 @@ def main():
         Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"体检：{len(blocks)} 块（结构性 {stats['structural']} / 散文 {stats['prose']}）"
-          f" / BLOCK {n_block} / WARN {n_warn} / 涉事块 {len(flagged)}")
+          f" / BLOCK {n_block} / WARN {n_warn} / 人工确认 {n_accept} / 涉事块 {len(flagged)}")
     for f in findings[:a.limit]:
         print(f"  [{f['level']}] {f['code']} {f['id']}: {f['msg']}")
     return 1 if n_block else 0

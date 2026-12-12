@@ -82,6 +82,10 @@ def norm_nums(text):
         bare = tok.rstrip("%‰")
         if bare != tok:
             counter[bare] += 1
+        # 前导零等价：英文写 ".05"、中文规范写 "0.05"，数值相同（DSUR ch11 p30-2 实测假 FAIL）
+        if re.fullmatch(r"0\.\d+", bare) and len(bare) > 3:
+            counter[bare[2:]] += 1      # 0.05 → 05（英文原文常写 .05）
+            counter[bare[1:]] += 1      # 0.05 → .05
     return counter
 
 
