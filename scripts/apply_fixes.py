@@ -81,7 +81,7 @@ def main():
     doc = json.loads(Path(a.bilingual).read_text(encoding="utf-8"))
     by = {b["id"]: b for b in doc["blocks"]}
 
-    fixes, rejected = [], []
+    fixes, rejected, skipped = [], [], []
     # 第三种形态：{"id": "...", "drop": true} —— 整块删掉。
     # 只用于**版面抽出来的重复块**（MinerU 把同一段说明同时归给正文与脚注续块，
     # PDF 里会印两遍；DSUR ch10 p3-fn2-r2 实测）。改译文解决不了重复，只能删块。
@@ -117,13 +117,20 @@ def main():
             else:
                 new, edits = (f.get("zh") or "").strip(), []
                 if not new:
-                    rejected.append({"id": bid, "why": "译文为空", "src": p.name}); continue
+                    # 空 edits + 无 zh：审校只是在说明「机器告警是误报」，没有修订意图。
+                    # 这不是拒绝，是「声明无需改动」（DSUR ch12 实测 4 条，旧版误报「译文为空」）。
+                    skipped.append({"id": bid, "why": "仅声明误报，无修订", "src": p.name}); continue
                 mode = "full"
 
             if not new.strip():
                 rejected.append({"id": bid, "why": "改后文本为空", "src": p.name}); continue
-            ratio = len(new) / max(len(en), 1)
-            if not (0.10 <= ratio <= 1.20):
+            # 长度比判据分模式：full 是整块重写，看 new/en；patch 是片段替换，
+            # 只能看改动幅度 new/old —— 拿 new/en 判 patch 会把「输出 12 11→12.11」这种
+            # 正确的小修误杀（ch12 p47-1 实测 ratio 1.40）。
+            ratio = (len(new) / max(len(old), 1)) if mode == "patch" else (len(new) / max(len(en), 1))
+            lo, hi = (0.5, 2.0) if mode == "patch" else (0.10, 1.20)
+            # 短文本（栏目名 SELF-TEST / 标题 / 标签）长度比天然极端，豁免
+            if len(en) >= 20 and not (lo <= ratio <= hi):
                 rejected.append({"id": bid, "why": f"长度比异常 {ratio:.2f}", "src": p.name}); continue
             lost = [n for n in nums(old) if n not in nums(new)]
             if len(lost) > a.max_lost_nums:
@@ -149,13 +156,13 @@ def main():
     patch_edits = sum(len(f["edits"]) for f in fixes)
     print(f"应用修正 {len(fixes)} 条（high {sev['high']} / medium {sev['medium']} / low {sev['low']}；"
           f"full {modes['full']} / patch {modes['patch']}，共 {patch_edits} 处片段编辑），"
-          f"拒绝 {len(rejected)} 条"
+          f"拒绝 {len(rejected)} 条 / 声明无改动 {len(skipped)} 条"
           + (f"；删块 {len(drops)} 个（{', '.join(d['id'] for d in drops[:6])}）" if drops else ""))
     for r in rejected[:8]:
         print(f"  [拒绝] {r.get('id')}: {r.get('why')}")
     if a.log:
         Path(a.log).write_text(json.dumps({
-            "applied": fixes, "rejected": rejected, "dropped": drops,
+            "applied": fixes, "rejected": rejected, "skipped": skipped, "dropped": drops,
             "stats": {"total": len(fixes), "by_mode": dict(modes), "patch_edits": patch_edits,
                       "by_severity": dict(sev)},
         }, ensure_ascii=False, indent=2), encoding="utf-8")

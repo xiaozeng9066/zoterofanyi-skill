@@ -222,7 +222,24 @@ def main():
             # 表达的是「防止某后果」，恰恰不是原文缺因果词的反向错误（DSUR ch18 p24-5：
             # without any substantial loss of predictive power）。
             zc = NEG_SCOPE_CAUSAL.sub(" ", zh_c)
-            bad = [w for w in CAUSAL_ZH if w in zc]
+            bad = []
+            for w in CAUSAL_ZH:
+                if w not in zc:
+                    continue
+                # 「决定」多为名词（decision）：做出一个决定 / 这个决定 / 决定权…
+                # 只有动词形态才算因果断言（DSUR ch12 p1-3 实测假 FAIL）。
+                if w == "决定":
+                    verb = False
+                    for m in re.finditer("决定", zc):
+                        pre = zc[max(0, m.start() - 1):m.start()]
+                        post = zc[m.end():m.end() + 1]
+                        if pre in "的个一这那此大" or post in "，。、；：）】」”\"'":
+                            continue
+                        verb = True
+                        break
+                    if not verb:
+                        continue
+                bad.append(w)
             if bad:
                 add("R1.3", "FAIL", bid, f"原文为相关/预测表述，译文出现因果词 {bad}",
                     f"EN: {en[:110]} || ZH: {zh[:110]}")

@@ -8,6 +8,30 @@
 > v2.2–v2.7 的完整迭代史只存于本机离线备份
 > `~/.workbuddy/backups/zoterofanyi-skill-archive-20261114.bundle`（原归档库已于 2026-11-14 删除）。
 
+## v2.46 — 2026-12-12 · DSUR 第 12 章（Factorial ANOVA）交付 + 试验 4：机械类归零验证（规则 116）
+
+- 篇目：DSUR 第 **12 章 Factorial ANOVA（GLM 3）**，1.7 MB → **103 页**双语（6.42 MB），
+  Zotero 附件 `UC94L9FT`、笔记 `6M7QM6L3`（首轮重复笔记已删）。
+- 规模：462 块 / 322 译条 / 19 分块 → 20 审校块；本地 MT 9 分 06 秒。
+- **质量**：QA **0 FAIL**、rules **0 FAIL**、Gate 1·2 **0 BLOCK**、成品自检 0 BLOCK、回归 **6/6**。
+- **试验 4（机械类脚本化后的返工量）**：修订密度 **0.85 → 0.34（−60%）**，中英空格类 **133 → 0**。
+  术语类转为「主会话扫全章 + 一次替换」（独立变量→自变量 33 处、广义线性模型→一般线性模型 2 处），
+  不再依赖 20 个子代理各自覆盖。详见 `OPTIMIZATION.md` 试验 4。
+- **规则 116 七个坑**（本章现踩，其中①影响已交付产物）：
+  1. **`zh_normalize` 用 `\x00` 做占位并泄漏**：61 块 / **1276 个 NUL**，且**倒灌进 Ch11 已交付 PDF（574 个）**。
+     改用私用区字符 `\ue000索引\ue001`；Ch11 已重交（NUL 574→0，69 页）。
+  2. **`apply_fixes` 三处误杀**：空 `edits` 当「译文为空」；patch 模式拿 `new/en` 判长度（`12 11→12.11` 被判 1.40）；
+     短文本 `SELF-TEST→自检` 必有 0.22 比值。已分别改为 skipped / `new/old` / `len(en)<20` 豁免。
+  3. **参考文献块 zh 黏连误判**：人名驼峰 `MacDonald` → 「acDonald」被当排版错误拦交付；
+     audit 原来只豁免 `en`，改为整块豁免。
+  4. **qa 两类抽取残渣**：汉字数字（my twenties ↔ 二十多岁）、小数点被吃掉（`Output 12 11` = 12.11）。
+  5. **factor 双语境**（设计里的「因素」/ R 里的「因子」）→ 从 glossary 与 aliases 一并移除，不强制统一。
+  6. **本地 MT 对代码+参数名的固定破坏**：`by(` → 「按(」、`levels of factor A` → 「因子 A 的水平」、
+     `gogglesData$attractiveness` 中塞 29 个 NUL。凡 para 但内容是 R 命令/输出的块整块钉回 + accept 写理由（10 条）。
+  7. **一词多义新样本**：`pints→盎司`、`date→葡萄干`、`both→既无酒精`。
+- 术语：prepare 自动只出 12 条、`--domain statistics` 扩到 69 条（含 `key terms`/`self-test` 噪声、缺 ANCOVA 类缩写）；
+  人工补 18 条（factorial ANOVA/main effect/simple effects/cell/marginal mean/partial eta squared…），删 4 条噪声。
+
 ## v2.45 — 2026-12-12 · 返工归因（试验 3）：修订条数不是质量指标，机械/术语/语义三分（规则 115）
 
 - 改动：纯流程与判据，无新篇目。对 DSUR Ch11 的 **253 处修订**做归因，并与 Ch02–Ch10、Ch18、Ch19 同期对照。

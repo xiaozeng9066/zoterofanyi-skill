@@ -37,12 +37,17 @@ CODEY = re.compile(r"(^|\n)\s*(>|\+|install\.|library\(|require\(|setwd\()|<-|::
 
 
 def _mask(s):
-    """把不该动的内容换成等长占位，处理完再还原。"""
+    """把不该动的内容换成占位，处理完再还原。
+
+    占位用 Unicode 私用区字符（\ue000 索引 \ue001），不用 \x00/\x01：
+    控制字符会与正文或历史残留撞车（旧版正是这个原因在 DSUR ch12 留下 1276 个 NUL，
+    且孤立占位无法还原）。私用区字符在正文里不会自然出现。
+    """
     store = []
 
     def sub(m):
         store.append(m.group(0))
-        return "\x00" * len(m.group(0)) + f"\x01{len(store)-1}\x01"
+        return f"\ue000{len(store)-1}\ue001"
 
     for pat in PROTECT:
         s = pat.sub(sub, s)
@@ -51,13 +56,18 @@ def _mask(s):
 
 def _unmask(s, store):
     def sub(m):
-        return store[int(m.group(1))]
-    return re.sub(r"\x01(\d+)\x01", sub, s)
+        i = int(m.group(1))
+        return store[i] if 0 <= i < len(store) else ""   # 孤立占位（无对应原文）直接丢弃
+    return re.sub("\ue000(\\d+)\ue001", sub, s)
 
 
 def fix_text(s):
-    if not s or "\x00" in s:
+    if not s:
         return s
+    # 历史产物：先洗掉控制字符与上一版留下的孤立索引占位，再规整（幂等）
+    if "\x00" in s or "\x01" in s:
+        s = re.sub("\x00+", "", s)
+        s = re.sub("\x01\\d+\x01", "", s)
     masked, store = _mask(s)
     # 保护区内已替换为 \x00，正则不会跨越；直接做边界补空格
     masked = SP1.sub(r"\1 \2", masked)

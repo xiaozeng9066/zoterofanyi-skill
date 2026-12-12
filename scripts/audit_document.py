@@ -239,7 +239,9 @@ def main():
                 if tok in GLUED_ALLOW or any(tok.endswith(a) and len(tok) <= len(a) + 6
                                              for a in GLUED_ALLOW):
                     continue
-                lvl = "WARN" if (refs_block and f == "en") else "FAIL"
+                # 参考文献块整段照录原文，zh/en 都可能是原文问题；只豁免 en 会把
+                # 人名驼峰（MacDonald → 「acDonald」）当译文错误拦交付（DSUR ch12 p51-5 实测）。
+                lvl = "WARN" if refs_block else "FAIL"
                 add("排版错误", lvl, b["id"],
                     f"{f} 字段出现无空格黏连「{m.group(0)}」（token={tok}）"
                     + ("；参考文献块不译，属原文问题" if lvl == "WARN" else ""),

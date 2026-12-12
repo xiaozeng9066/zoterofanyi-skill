@@ -140,6 +140,14 @@ def covered_by_equiv(num, en, zh):
     if re.fullmatch(r"[1-9]", tok) and re.search(r"(?<!\d)" + tok + r"\s*[–\-~至到]\s*\d", en) \
             and re.search(r"[一二三四五六七八九十两]\s*[至到~–\-]\s*[一二三四五六七八九十两]", zh):
         return True
+    # 0f) 抽取器吃掉小数点：原文「Output 12 11」实为 12.11，译文还原成 12.11 后
+    #     逐字比对会把 12 和 11 都判成「丢失」（DSUR ch12 p47-1 实测）。
+    m_ctx = re.search(r"(?:(\d{1,3})\s+)?" + re.escape(tok) + r"(?:\s+(\d{1,3}))?", en)
+    if m_ctx:
+        a_, b_ = m_ctx.group(1), m_ctx.group(2)
+        for x_, y_ in ((a_, tok), (tok, b_)):
+            if x_ and y_ and (x_ + "." + y_) in zh.replace(" ", ""):
+                return True
     # 1) 数量级写法：1.5 billion ↔ 15亿
     try:
         val = float(tok)
@@ -168,6 +176,14 @@ def covered_by_equiv(num, en, zh):
         for zh_ch, d in ZH_DIGIT.items():
             if d == str(int(val)) and zh_ch in zh:
                 return True
+    # 2c) 10–99 的汉字写法：in my twenties ↔ 二十多岁（DSUR ch12 p50-4 实测）
+    if val.is_integer() and 10 <= val <= 99:
+        _d = "一二三四五六七八九"
+        _t, _u = divmod(int(val), 10)
+        _cand = (["", "十", "二十", "三十", "四十", "五十", "六十", "七十", "八十", "九十"][_t] +
+                 ("" if _u == 0 else _d[_u - 1]))
+        if _cand in zh:
+            return True
     # 2b) 「1」的中文数词形态（规则 82）：数字 1 太常见，旧逻辑不敢放行，导致
     #     "more than 1 phenotypes"→"一种以上表型"、"1 in 3"→"三分之一" 被误判为数字丢失。
     #     只在「1 + 量词」或「N 分之」这两种强形态下放行，不用裸「一」（"一般/一致"会误放）。
